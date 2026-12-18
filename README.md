@@ -11,6 +11,10 @@ Apple's SAP signing code) is built as `libunicorn.so`.
 
 Get `app-debug.apk` from the [Releases page](releases/latest).
 
+The `Build APK` workflow (Actions tab) builds the APK and attaches it to the
+release. You can also get it from the workflow run: open the run and download
+the `app-debug-apk` artifact.
+
 The APK supports arm64-v8a only (a 64-bit ARM phone). Install it with:
 
 ```
@@ -52,6 +56,8 @@ unknown sources.
   - `unicorn-android.patch`: Unicorn 2.1.4 changes. The JIT write-protect
     code now also builds for Android.
 - `scripts/build-android.sh`: builds all parts and the APK.
+- `.github/workflows/build-apk.yml`: CI build. Runs the script and attaches
+  the APK to the release.
 
 ## Build steps
 
@@ -76,6 +82,9 @@ The script does these steps:
 4. Runs `gradle :app:assembleDebug`.
    Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+The script needs network access. It was run on Ubuntu with the tools above
+and exited with code 0.
+
 Host test of the wrapper (from `mobile/`):
 
 ```
@@ -86,9 +95,10 @@ go test ./...
 
 - Host test of the wrapper (`go test ./...`): pass. It covers init, empty
   account, "sign in first" errors, and empty login input.
-- `gradle :app:assembleDebug`: pass. The APK contains `lib/arm64-v8a/libgojni.so`
-  and `lib/arm64-v8a/libunicorn.so`. It exports the JNI functions
-  `Mobile_init`, `accountInfo`, `login`, `logout`, `search`, `download`.
+- `scripts/build-android.sh` on a Linux host: exit code 0. The APK contains
+  `lib/arm64-v8a/libgojni.so` and `lib/arm64-v8a/libunicorn.so`. It exports
+  the JNI functions `Mobile_init`, `accountInfo`, `login`, `logout`,
+  `search`, `download`.
 - `libunicorn.so` exports `uc_open`, `uc_mem_map`, `uc_ctl`, `uc_emu_start`.
 
 ## What was NOT checked
@@ -98,6 +108,8 @@ go test ./...
   against Apple servers are not tested.
 - Unicorn was cross-compiled and its symbols were checked, but it was not
   executed on an ARM64 Android system.
+- The `Build APK` workflow was not run before the first push. Check the
+  Actions tab for the result.
 
 ## License
 
