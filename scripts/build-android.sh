@@ -12,7 +12,7 @@ UNICORN_VERSION=2.1.4
 : "${ANDROID_HOME:?set ANDROID_HOME}"
 : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME}"
 : "${JAVA_HOME:?set JAVA_HOME}"
-export PATH="$HOME/go/bin:$PATH"
+export PATH="$HOME/go/bin:$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
 export GOTOOLCHAIN="${GOTOOLCHAIN:-local}"
 
 mkdir -p "$WORK"
