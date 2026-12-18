@@ -1,0 +1,10 @@
+diff --git a/internal/sap/unicorn/cache_runtime.go b/internal/sap/unicorn/cache_runtime.go
+index 9451e4c..957d7a1 100644
+--- a/internal/sap/unicorn/cache_runtime.go
++++ b/internal/sap/unicorn/cache_runtime.go
+@@ -1,4 +1,4 @@
+-//go:build !ios
++//go:build !ios && !android
+ 
+ package unicorn
+ 
