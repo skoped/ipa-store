@@ -1,0 +1,14 @@
+# Build output
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# Built native libraries and Go bindings (made by scripts/build-android.sh)
+android/app/libs/
+android/app/src/main/jniLibs/
+ipatool/
+mobile/ipatool-sources.jar
+
+# Logs
+*.log
