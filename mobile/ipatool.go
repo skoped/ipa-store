@@ -1,0 +1,482 @@
+// Package mobile exposes the ipatool App Store core to Android through gomobile.
+package mobile
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	cookiejar "github.com/juju/persistent-cookiejar"
+	"github.com/majd/ipatool/v2/pkg/appstore"
+	"github.com/schollz/progressbar/v3"
+
+	"github.com/majd/ipatool/v2/pkg/util/machine"
+	"github.com/majd/ipatool/v2/pkg/util/operatingsystem"
+)
+
+// Progress receives download progress updates.
+type Progress interface {
+	// OnProgress reports downloaded bytes and the total size in bytes.
+	// The total is -1 when the server does not report a size.
+	OnProgress(done int64, total int64)
+}
+
+type state struct {
+	store    appstore.AppStore
+	stateDir string
+}
+
+var (
+	mu    sync.Mutex
+	app   *state
+	setup error
+)
+
+// fileKeychain keeps ipatool credentials as files in the app's private state directory.
+type fileKeychain struct {
+	dir string
+}
+
+func (k *fileKeychain) path(key string) string {
+	return filepath.Join(k.dir, "keychain", strings.ReplaceAll(key, "/", "_"))
+}
+
+func (k *fileKeychain) Get(key string) ([]byte, error) {
+	data, err := os.ReadFile(k.path(key))
+	if err != nil {
+		return nil, fmt.Errorf("read keychain item %q: %w", key, err)
+	}
+
+	return data, nil
+}
+
+func (k *fileKeychain) Set(key string, data []byte) error {
+	path := k.path(key)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create keychain directory: %w", err)
+	}
+
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return fmt.Errorf("write keychain item %q: %w", key, err)
+	}
+
+	return nil
+}
+
+func (k *fileKeychain) Remove(key string) error {
+	if err := os.Remove(k.path(key)); err != nil {
+		return fmt.Errorf("remove keychain item %q: %w", key, err)
+	}
+
+	return nil
+}
+
+// androidMachine uses the device network address when Android exposes it.
+// Otherwise it uses a random address that stays the same for this install.
+type androidMachine struct {
+	machine.Machine
+	fallback func() (string, error)
+}
+
+func (m androidMachine) MacAddress() (string, error) {
+	address, err := m.Machine.MacAddress()
+	if err == nil {
+		return address, nil
+	}
+
+	return m.fallback()
+}
+
+func stableMacAddress(stateDir string) (string, error) {
+	path := filepath.Join(stateDir, "machine-mac")
+
+	if data, err := os.ReadFile(path); err == nil {
+		address := strings.TrimSpace(string(data))
+		if address != "" {
+			return address, nil
+		}
+	}
+
+	value := make([]byte, 6)
+	if _, err := rand.Read(value); err != nil {
+		return "", fmt.Errorf("generate machine address: %w", err)
+	}
+
+	// Clear the multicast bit and set the locally administered bit.
+	value[0] = (value[0] | 0x02) &^ 0x01
+
+	address := fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", value[0], value[1], value[2], value[3], value[4], value[5])
+	if err := os.WriteFile(path, []byte(address), 0o600); err != nil {
+		return "", fmt.Errorf("save machine address: %w", err)
+	}
+
+	return address, nil
+}
+
+// Init prepares storage for the ipatool core. Call it once before other functions.
+// stateDir holds credentials and cookies; cacheDir holds downloaded Apple assets;
+// nativeLibDir is the app's native library directory that contains libunicorn.so.
+func Init(stateDir, cacheDir, nativeLibDir string) error {
+	mu.Lock()
+	defer mu.Unlock()
+
+	if app != nil {
+		return nil
+	}
+
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		setup = fmt.Errorf("create state directory: %w", err)
+		return setup
+	}
+
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		setup = fmt.Errorf("create cache directory: %w", err)
+		return setup
+	}
+
+	os.Setenv("XDG_STATE_HOME", stateDir)
+	os.Setenv("XDG_CACHE_HOME", cacheDir)
+	os.Setenv("HOME", stateDir)
+
+	if nativeLibDir != "" {
+		os.Setenv("IPATOOL_UNICORN_LIBRARY", filepath.Join(nativeLibDir, "libunicorn.so"))
+	}
+
+	jar, err := cookiejar.New(&cookiejar.Options{Filename: filepath.Join(stateDir, "cookies.jar")})
+	if err != nil {
+		setup = fmt.Errorf("open cookie jar: %w", err)
+		return setup
+	}
+
+	osLayer := operatingsystem.New()
+	baseMachine := machine.New(machine.Args{OS: osLayer})
+	device := androidMachine{
+		Machine: baseMachine,
+		fallback: func() (string, error) {
+			return stableMacAddress(stateDir)
+		},
+	}
+
+	store := appstore.NewAppStore(appstore.Args{
+		CookieJar:       jar,
+		OperatingSystem: osLayer,
+		Machine:         device,
+		Keychain:        &fileKeychain{dir: stateDir},
+	})
+
+	app = &state{store: store, stateDir: stateDir}
+
+	return nil
+}
+
+func ready() (*state, error) {
+	mu.Lock()
+	defer mu.Unlock()
+
+	if app != nil {
+		return app, nil
+	}
+
+	if setup != nil {
+		return nil, setup
+	}
+
+	return nil, errors.New("ipatool core is not initialized")
+}
+
+type Account struct {
+	Name       string `json:"name"`
+	Email      string `json:"email"`
+	StoreFront string `json:"storeFront"`
+}
+
+type LoginResult struct {
+	Status  string   `json:"status"`
+	Account *Account `json:"account,omitempty"`
+}
+
+type AppInfo struct {
+	ID       int64   `json:"id"`
+	BundleID string  `json:"bundleId"`
+	Name     string  `json:"name"`
+	Version  string  `json:"version"`
+	Price    float64 `json:"price"`
+}
+
+// AccountInfo returns the signed-in account as JSON, or an empty string when
+// no account is saved.
+func AccountInfo() (string, error) {
+	s, err := ready()
+	if err != nil {
+		return "", err
+	}
+
+	out, err := s.store.AccountInfo()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+
+		return "", err
+	}
+
+	return marshal(accountOf(out.Account))
+}
+
+func accountOf(account appstore.Account) *Account {
+	return &Account{Name: account.Name, Email: account.Email, StoreFront: account.StoreFront}
+}
+
+// Login signs in to the App Store and returns JSON with a status of "ok" or
+// "2fa_required". When the status is "2fa_required", call Login again with the
+// 2FA code.
+func Login(email, password, authCode string) (string, error) {
+	s, err := ready()
+	if err != nil {
+		return "", err
+	}
+
+	if strings.TrimSpace(email) == "" || password == "" {
+		return "", errors.New("Apple ID and password are required")
+	}
+
+	out, err := s.store.Login(appstore.LoginInput{Email: email, Password: password, AuthCode: authCode})
+	if err != nil {
+		if errors.Is(err, appstore.ErrAuthCodeRequired) {
+			return marshal(LoginResult{Status: "2fa_required"})
+		}
+
+		return "", err
+	}
+
+	return marshal(LoginResult{Status: "ok", Account: accountOf(out.Account)})
+}
+
+// Logout removes the saved App Store credentials and session cookies.
+func Logout() error {
+	s, err := ready()
+	if err != nil {
+		return err
+	}
+
+	if err := s.store.Revoke(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	return nil
+}
+
+// Search finds iOS apps on the App Store. It returns a JSON array of AppInfo.
+func Search(term string, limit int) (string, error) {
+	s, err := ready()
+	if err != nil {
+		return "", err
+	}
+
+	term = strings.TrimSpace(term)
+	if term == "" {
+		return "[]", nil
+	}
+
+	if limit <= 0 {
+		limit = 10
+	}
+
+	info, err := s.store.AccountInfo()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", errors.New("sign in first")
+		}
+
+		return "", err
+	}
+
+	out, err := s.store.Search(appstore.SearchInput{
+		Account:  info.Account,
+		Term:     term,
+		Limit:    int64(limit),
+		Platform: appstore.PlatformIPhone,
+	})
+	if err != nil {
+		return "", err
+	}
+
+	apps := make([]AppInfo, 0, len(out.Results))
+	for _, item := range out.Results {
+		apps = append(apps, AppInfo{
+			ID:       item.ID,
+			BundleID: item.BundleID,
+			Name:     item.Name,
+			Version:  item.Version,
+			Price:    item.Price,
+		})
+	}
+
+	return marshal(apps)
+}
+
+// Download downloads the iOS app package into outputDir. When the account does
+// not own the app and acquireLicense is true, it obtains a free license first.
+// It returns the path of the saved .ipa file.
+func Download(appID int64, bundleID, outputDir string, acquireLicense bool, progress Progress) (string, error) {
+	s, err := ready()
+	if err != nil {
+		return "", err
+	}
+
+	if appID == 0 && bundleID == "" {
+		return "", errors.New("app ID or bundle ID is required")
+	}
+
+	if outputDir == "" {
+		outputDir = filepath.Join(s.stateDir, "downloads")
+	}
+
+	if err := os.MkdirAll(outputDir, 0o700); err != nil {
+		return "", fmt.Errorf("create download directory: %w", err)
+	}
+
+	info, err := s.store.AccountInfo()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", errors.New("sign in first")
+		}
+
+		return "", err
+	}
+
+	acc := info.Account
+	target := appstore.App{ID: appID, BundleID: bundleID}
+	platform := appstore.PlatformIPhone
+
+	if bundleID != "" {
+		lookup, lookupErr := s.store.Lookup(appstore.LookupInput{Account: acc, AppID: appID, BundleID: bundleID, Platform: platform})
+		if lookupErr == nil {
+			target = lookup.App
+		} else if appID == 0 || !errors.Is(lookupErr, appstore.ErrAppNotFound) {
+			return "", lookupErr
+		}
+	}
+
+	bar := progressbar.NewOptions64(1,
+		progressbar.OptionSetWriter(io.Discard),
+		progressbar.OptionSetVisibility(false),
+		progressbar.OptionThrottle(0),
+		progressbar.OptionSetRenderBlankState(false),
+	)
+
+	stopProgress := reportProgress(bar, progress)
+	defer stopProgress()
+
+	download := func(account appstore.Account) (appstore.DownloadOutput, error) {
+		return s.store.Download(appstore.DownloadInput{
+			Context:           context.Background(),
+			Account:           account,
+			App:               target,
+			OutputPath:        outputDir,
+			Progress:          bar,
+			Platform:          platform,
+			ApplySinfs:        true,
+		})
+	}
+
+	out, err := download(acc)
+	if err != nil && errors.Is(err, appstore.ErrPasswordTokenExpired) && acc.Password != "" {
+		login, loginErr := s.store.Login(appstore.LoginInput{Email: acc.Email, Password: acc.Password})
+		if loginErr != nil {
+			return "", loginErr
+		}
+
+		acc = login.Account
+		out, err = download(acc)
+	}
+
+	if err != nil && errors.Is(err, appstore.ErrLicenseRequired) {
+		if !acquireLicense {
+			return "", errors.New("this Apple ID does not own this app; allow license acquisition and try again")
+		}
+
+		if purchaseErr := s.store.Purchase(appstore.PurchaseInput{Account: acc, App: target, Platform: platform}); purchaseErr != nil && !errors.Is(purchaseErr, appstore.ErrLicenseAlreadyExists) {
+			return "", fmt.Errorf("acquire license: %w", purchaseErr)
+		}
+
+		refreshed, infoErr := s.store.AccountInfo()
+		if infoErr != nil {
+			return "", infoErr
+		}
+
+		acc = refreshed.Account
+		out, err = download(acc)
+	}
+
+	if err != nil {
+		return "", err
+	}
+
+	if !out.SinfsApplied {
+		if err := s.store.ReplicateSinf(appstore.ReplicateSinfInput{Sinfs: out.Sinfs, PackagePath: out.DestinationPath}); err != nil {
+			return "", fmt.Errorf("apply package metadata: %w", err)
+		}
+	}
+
+	if progress != nil {
+		size := int64(0)
+		if info, statErr := os.Stat(out.DestinationPath); statErr == nil {
+			size = info.Size()
+		}
+
+		progress.OnProgress(size, size)
+	}
+
+	return out.DestinationPath, nil
+}
+
+// reportProgress polls the download bar and forwards values to the listener.
+func reportProgress(bar *progressbar.ProgressBar, progress Progress) func() {
+	if progress == nil {
+		return func() {}
+	}
+
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+
+	go func() {
+		defer close(stopped)
+
+		ticker := time.NewTicker(400 * time.Millisecond)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				st := bar.State()
+				progress.OnProgress(int64(st.CurrentBytes), st.Max)
+			}
+		}
+	}()
+
+	return func() {
+		close(done)
+		<-stopped
+	}
+}
+
+func marshal(value any) (string, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+
+	return string(data), nil
+}
