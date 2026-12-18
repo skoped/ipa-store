@@ -8,6 +8,7 @@ android/local.properties
 android/app/libs/
 android/app/src/main/jniLibs/
 ipatool/
+.work/
 mobile/ipatool-sources.jar
 
 # Logs
