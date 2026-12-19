@@ -9,4 +9,7 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <cache-path
+        name="send"
+        path="send/" />
 </paths>
