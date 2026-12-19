@@ -3,15 +3,29 @@
 package mobile
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestCoreWithoutAccount(t *testing.T) {
 	dir := t.TempDir()
+	before := os.TempDir()
 	if err := Init(dir+"/state", dir+"/cache", ""); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
+	t.Cleanup(func() { _ = os.Setenv("TMPDIR", before) })
+
+	if got, want := os.TempDir(), filepath.Join(dir, "cache", "tmp"); got != want {
+		t.Fatalf("TempDir = %q, want %q", got, want)
+	}
+	workspace, err := os.MkdirTemp("", "workspace-test-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	_ = os.RemoveAll(workspace)
+	_ = os.Setenv("TMPDIR", before)
 
 	info, err := AccountInfo()
 	if err != nil {

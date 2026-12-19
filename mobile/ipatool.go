@@ -143,6 +143,15 @@ func Init(stateDir, cacheDir, nativeLibDir string) error {
 		return setup
 	}
 
+	// Android is not writable at Go's default temp directory
+	// (/data/local/tmp), so temporary workspaces go in the app cache.
+	tempDir := filepath.Join(cacheDir, "tmp")
+	if err := os.MkdirAll(tempDir, 0o700); err != nil {
+		setup = fmt.Errorf("create temp directory: %w", err)
+		return setup
+	}
+
+	os.Setenv("TMPDIR", tempDir)
 	os.Setenv("XDG_STATE_HOME", stateDir)
 	os.Setenv("XDG_CACHE_HOME", cacheDir)
 	os.Setenv("HOME", stateDir)
@@ -379,13 +388,13 @@ func Download(appID int64, bundleID, outputDir string, acquireLicense bool, prog
 
 	download := func(account appstore.Account) (appstore.DownloadOutput, error) {
 		return s.store.Download(appstore.DownloadInput{
-			Context:           context.Background(),
-			Account:           account,
-			App:               target,
-			OutputPath:        outputDir,
-			Progress:          bar,
-			Platform:          platform,
-			ApplySinfs:        true,
+			Context:    context.Background(),
+			Account:    account,
+			App:        target,
+			OutputPath: outputDir,
+			Progress:   bar,
+			Platform:   platform,
+			ApplySinfs: true,
 		})
 	}
 
