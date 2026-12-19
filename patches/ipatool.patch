@@ -8,6 +8,41 @@ index 9451e4c..957d7a1 100644
  
  package unicorn
  
+diff --git a/internal/store/backend.go b/internal/store/backend.go
+index 03c9846..eb1d444 100644
+--- a/internal/store/backend.go
++++ b/internal/store/backend.go
+@@ -234,23 +234,13 @@ func (b *Backend) releaseRuntime(guest *emulator.Runtime, operation string, fail
+ 		return
+ 	}
+ 
+-	if failed || operation == "authenticate" || operation == "purchase" || guest.ShouldDiscard() {
+-		_ = guest.Close()
+-
+-		return
+-	}
+-
+-	guest.ResetForReuse()
+-
+-	b.poolMu.Lock()
+-	if len(b.pool) < maxIdleRuntimes {
+-		b.pool = append(b.pool, guest)
+-		b.poolMu.Unlock()
+-
+-		return
+-	}
+-	b.poolMu.Unlock()
+-
++	// A guest allocates host callbacks and cached blocks in its heap. Reusing
++	// the guest after ResetForReuse clears the callback table lets framework
++	// singletons call an old heap address, which fails with "execution outside
++	// the pinned image" during purchase. Close every guest instead so each
++	// request starts from a clean runtime.
++	_ = operation
++	_ = failed
+ 	_ = guest.Close()
+ }
+ 
 diff --git a/pkg/appstore/app.go b/pkg/appstore/app.go
 index 24fd47d..129ba94 100644
 --- a/pkg/appstore/app.go

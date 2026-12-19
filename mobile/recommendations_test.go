@@ -27,7 +27,7 @@ func TestParseFeed(t *testing.T) {
 		apps[0].ArtistName != "Studio A" || apps[0].ArtworkURL != "https://x/200x200bb.png" {
 		t.Fatalf("apps[0] = %+v", apps[0])
 	}
-	if apps[1].Price != 2.99 || apps[1].genre != "Utilities" {
+	if apps[1].Price != 2.99 || apps[1].Genre != "Utilities" {
 		t.Fatalf("apps[1] = %+v", apps[1])
 	}
 
