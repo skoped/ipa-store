@@ -152,6 +152,10 @@ func Init(stateDir, cacheDir, nativeLibDir string) error {
 	}
 
 	os.Setenv("TMPDIR", tempDir)
+
+	// Fall back to DNS-over-HTTPS when the phone's DNS blocks a name.
+	_ = installDNSFallback()
+
 	os.Setenv("XDG_STATE_HOME", stateDir)
 	os.Setenv("XDG_CACHE_HOME", cacheDir)
 	os.Setenv("HOME", stateDir)
