@@ -27,7 +27,7 @@ fi
 cmake -S "$WORK/unicorn-$UNICORN_VERSION" -B "$WORK/unicorn-build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
-  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUNICORN_ARCH=x86 \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DUNICORN_ARCH=aarch64 \
   -DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=OFF
 cmake --build "$WORK/unicorn-build" --target unicorn
 mkdir -p "$ROOT/android/app/src/main/jniLibs/arm64-v8a"

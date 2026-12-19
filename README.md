@@ -1,27 +1,33 @@
 # ipatool-android
 
 A minimal Android app for [ipatool](https://github.com/majd/ipatool).
+It has three features: sign in, search, and download.
 
-Use it to sign in with an Apple ID, search the App Store, and download `.ipa`
-files. It is a debug build for testing, not a store release.
+The app is Kotlin and Jetpack Compose. The Go code of ipatool is compiled
+into `libgojni.so` with `gomobile bind`. Unicorn (the CPU emulator used by
+Apple's SAP signing code) is built as `libunicorn.so` with ARM64 (aarch64)
+support only.
 
 ## Download
 
-1. Open the [v0.1.0 release](../../releases/tag/v0.1.0).
-2. Download `app-debug.apk`.
-3. Uninstall the old IPA Tool app first. Every CI build uses a new debug key.
-4. Install the APK. Allow install from unknown sources if Android asks.
+Get `app-debug.apk` from the [Releases page](releases/latest).
 
-The app needs Android 7.0 (API 24) or newer and an ARM64 device.
+The APK supports arm64-v8a only (a 64-bit ARM phone). Install it with:
+
+```
+adb install app-debug.apk
+```
+
+Or copy the APK to the phone and open it. You must allow install from
+unknown sources.
 
 ## Use
 
-1. Enter your Apple ID and password and tap "Sign in". If Apple asks for a
-   two-factor code, enter it.
-   The first sign in downloads Apple's signing runtime into the app cache.
-   This can take some minutes.
-2. Type an app name and tap "Search".
-3. Tap an app in the results.
+1. Open "IPA Tool". Enter your Apple ID and password. Tap "Sign in".
+2. If Apple asks for a 2FA code, enter the 6-digit code. Tap "Verify code".
+   The first sign-in can take several minutes: ipatool downloads Apple's
+   signing runtime and saves it in the app cache.
+3. Type an app name. Tap "Search".
 4. Tap "Download .ipa". The file is saved in
    `Android/data/com.ipatool.gui/files/downloads/`.
    To download an app that your Apple ID does not own yet, turn on
@@ -68,7 +74,8 @@ The script does these steps:
 
 1. Downloads Unicorn 2.1.4, applies `patches/unicorn-android.patch`, and
    cross-compiles `libunicorn.so` for arm64-v8a with the NDK.
-   Copies it to `android/app/src/main/jniLibs/arm64-v8a/`.
+   It sets `-DUNICORN_ARCH=aarch64`, because the SAP code opens an ARM64
+   engine. Copies it to `android/app/src/main/jniLibs/arm64-v8a/`.
 2. Clones ipatool at the commit above, applies `patches/ipatool.patch`, and
    copies `patches/ipatool-cache_runtime_android.go` into place.
 3. Runs `gomobile bind` in `mobile/` and writes `android/app/libs/ipatool.aar`.
@@ -90,7 +97,9 @@ go test ./...
 - `gradle :app:assembleDebug`: pass. The APK contains `lib/arm64-v8a/libgojni.so`
   and `lib/arm64-v8a/libunicorn.so`. It exports the JNI functions
   `Mobile_init`, `accountInfo`, `login`, `logout`, `search`, `download`.
-- `libunicorn.so` exports `uc_open`, `uc_mem_map`, `uc_ctl`, `uc_emu_start`.
+- `libunicorn.so` exports `uc_open`, `uc_mem_map`, `uc_ctl`, `uc_emu_start`,
+  and contains the ARM64 engine (`uc_init_aarch64`). Early builds used
+  `-DUNICORN_ARCH=x86` by mistake, so `uc_open` failed with `UC_ERR_ARCH`.
 
 ## What was NOT checked
 
