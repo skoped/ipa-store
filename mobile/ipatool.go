@@ -36,9 +36,12 @@ type state struct {
 }
 
 var (
-	mu    sync.Mutex
-	app   *state
-	setup error
+	mu             sync.Mutex
+	opMu           sync.Mutex
+	downloadMu     sync.Mutex
+	cancelDownload context.CancelFunc
+	app            *state
+	setup          error
 )
 
 // fileKeychain keeps ipatool credentials as files in the app's private state directory.
@@ -164,10 +167,24 @@ func Init(stateDir, cacheDir, nativeLibDir string) error {
 		os.Setenv("IPATOOL_UNICORN_LIBRARY", filepath.Join(nativeLibDir, "libunicorn.so"))
 	}
 
+	store, err := newStore(stateDir)
+	if err != nil {
+		setup = err
+		return setup
+	}
+
+	app = &state{store: store, stateDir: stateDir}
+
+	return nil
+}
+
+// newStore creates the ipatool client for a state directory. Android creates
+// one client per active account so switching accounts loads that account's
+// saved keychain item and cookies.
+func newStore(stateDir string) (appstore.AppStore, error) {
 	jar, err := cookiejar.New(&cookiejar.Options{Filename: filepath.Join(stateDir, "cookies.jar")})
 	if err != nil {
-		setup = fmt.Errorf("open cookie jar: %w", err)
-		return setup
+		return nil, fmt.Errorf("open cookie jar: %w", err)
 	}
 
 	osLayer := operatingsystem.New()
@@ -179,16 +196,12 @@ func Init(stateDir, cacheDir, nativeLibDir string) error {
 		},
 	}
 
-	store := appstore.NewAppStore(appstore.Args{
+	return appstore.NewAppStore(appstore.Args{
 		CookieJar:       jar,
 		OperatingSystem: osLayer,
 		Machine:         device,
 		Keychain:        &fileKeychain{dir: stateDir},
-	})
-
-	app = &state{store: store, stateDir: stateDir}
-
-	return nil
+	}), nil
 }
 
 func ready() (*state, error) {
@@ -225,12 +238,15 @@ type AppInfo struct {
 	Version    string  `json:"version"`
 	Price      float64 `json:"price"`
 	ArtworkURL string  `json:"artworkUrl"`
-	genre      string
+	Genre      string  `json:"genre,omitempty"`
 }
 
 // AccountInfo returns the signed-in account as JSON, or an empty string when
 // no account is saved.
 func AccountInfo() (string, error) {
+	opMu.Lock()
+	defer opMu.Unlock()
+
 	s, err := ready()
 	if err != nil {
 		return "", err
@@ -256,6 +272,9 @@ func accountOf(account appstore.Account) *Account {
 // "2fa_required". When the status is "2fa_required", call Login again with the
 // 2FA code.
 func Login(email, password, authCode string) (string, error) {
+	opMu.Lock()
+	defer opMu.Unlock()
+
 	s, err := ready()
 	if err != nil {
 		return "", err
@@ -274,25 +293,39 @@ func Login(email, password, authCode string) (string, error) {
 		return "", err
 	}
 
+	if err := saveCurrentAccount(s, out.Account); err != nil {
+		return "", err
+	}
+
 	return marshal(LoginResult{Status: "ok", Account: accountOf(out.Account)})
 }
 
 // Logout removes the saved App Store credentials and session cookies.
 func Logout() error {
+	opMu.Lock()
+	defer opMu.Unlock()
+
 	s, err := ready()
 	if err != nil {
 		return err
+	}
+
+	if info, infoErr := s.store.AccountInfo(); infoErr == nil {
+		_ = removeSavedAccount(s.stateDir, info.Account.Email)
 	}
 
 	if err := s.store.Revoke(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 
-	return nil
+	return resetActiveAccount(s)
 }
 
 // Search finds iOS apps on the App Store. It returns a JSON array of AppInfo.
 func Search(term string, limit int) (string, error) {
+	opMu.Lock()
+	defer opMu.Unlock()
+
 	s, err := ready()
 	if err != nil {
 		return "", err
@@ -347,6 +380,9 @@ func Search(term string, limit int) (string, error) {
 // not own the app and acquireLicense is true, it obtains a free license first.
 // It returns the path of the saved .ipa file.
 func Download(appID int64, bundleID, outputDir string, acquireLicense bool, progress Progress) (string, error) {
+	opMu.Lock()
+	defer opMu.Unlock()
+
 	s, err := ready()
 	if err != nil {
 		return "", err
@@ -396,9 +432,24 @@ func Download(appID int64, bundleID, outputDir string, acquireLicense bool, prog
 	stopProgress := reportProgress(bar, progress)
 	defer stopProgress()
 
+	ctx, cancel := context.WithCancel(context.Background())
+	downloadMu.Lock()
+	cancelDownload = cancel
+	downloadMu.Unlock()
+	defer func() {
+		cancel()
+		downloadMu.Lock()
+		cancelDownload = nil
+		downloadMu.Unlock()
+	}()
+
 	download := func(account appstore.Account) (appstore.DownloadOutput, error) {
+		if ctx.Err() != nil {
+			return appstore.DownloadOutput{}, errors.New("download canceled")
+		}
+
 		return s.store.Download(appstore.DownloadInput{
-			Context:    context.Background(),
+			Context:    ctx,
 			Account:    account,
 			App:        target,
 			OutputPath: outputDir,
@@ -438,6 +489,10 @@ func Download(appID int64, bundleID, outputDir string, acquireLicense bool, prog
 	}
 
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", errors.New("download canceled")
+		}
+
 		return "", err
 	}
 
@@ -498,4 +553,91 @@ func marshal(value any) (string, error) {
 	}
 
 	return string(data), nil
+}
+
+// CancelDownload stops the active download. The download returns the error
+// "download canceled".
+func CancelDownload() {
+	downloadMu.Lock()
+	cancel := cancelDownload
+	downloadMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// GetLicense acquires a free App Store license for the app. It returns nil when
+// the account already owns the app.
+func GetLicense(appID int64, bundleID string) error {
+	opMu.Lock()
+	defer opMu.Unlock()
+
+	s, err := ready()
+	if err != nil {
+		return err
+	}
+
+	if appID == 0 && bundleID == "" {
+		return errors.New("app ID or bundle ID is required")
+	}
+
+	info, err := s.store.AccountInfo()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return errors.New("sign in first")
+		}
+
+		return err
+	}
+
+	acc := info.Account
+	target := appstore.App{ID: appID, BundleID: bundleID}
+	if bundleID != "" || appID != 0 {
+		lookup, lookupErr := s.store.Lookup(appstore.LookupInput{Account: acc, AppID: appID, BundleID: bundleID, Platform: appstore.PlatformIPhone})
+		if lookupErr == nil {
+			target = lookup.App
+		} else if bundleID != "" && appID != 0 && !errors.Is(lookupErr, appstore.ErrAppNotFound) {
+			return lookupErr
+		}
+	}
+
+	if target.ID == 0 {
+		return errors.New("app was not found on the App Store")
+	}
+
+	err = s.store.Purchase(appstore.PurchaseInput{Account: acc, App: target, Platform: appstore.PlatformIPhone})
+	if errors.Is(err, appstore.ErrLicenseAlreadyExists) {
+		return nil
+	}
+
+	return err
+}
+
+// CountryCode returns the lowercase App Store country code for the signed-in
+// account, or "us" when no account is signed in.
+func CountryCode() (string, error) {
+	opMu.Lock()
+	defer opMu.Unlock()
+
+	s, err := ready()
+	if err != nil {
+		return "us", err
+	}
+
+	info, err := s.store.AccountInfo()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "us", nil
+		}
+
+		return "us", err
+	}
+
+	code, err := s.store.CountryCode(info.Account.StoreFront)
+	if err != nil || len(code) != 2 {
+		return "us", nil
+	}
+
+	return code, nil
 }
