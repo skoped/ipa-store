@@ -27,7 +27,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
 
       - name: Install Android packages
         run: sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
