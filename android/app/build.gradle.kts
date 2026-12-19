@@ -17,8 +17,8 @@ android {
         applicationId = "com.ipatool.gui"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -29,6 +29,26 @@ android {
                 // Extract libgojni.so and libunicorn.so to nativeLibraryDir so
                 // the app can dlopen libunicorn.so at a known path.
                 useLegacyPackaging = true
+            }
+        }
+    }
+
+    signingConfigs {
+        // Fixed key so each new APK installs over the old app as an update.
+        // scripts/build-android.sh decodes android/ipatool-keystore.b64 to
+        // android/app/ipatool.jks before Gradle runs.
+        create("stable") {
+            storeFile = file("ipatool.jks")
+            storePassword = System.getenv("IPATOOL_KEYSTORE_PASSWORD") ?: "ipatool"
+            keyAlias = "ipatool"
+            keyPassword = System.getenv("IPATOOL_KEY_PASSWORD") ?: "ipatool"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            if (file("ipatool.jks").exists()) {
+                signingConfig = signingConfigs.getByName("stable")
             }
         }
     }

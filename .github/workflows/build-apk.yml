@@ -43,7 +43,7 @@ jobs:
           gomobile init
 
       - name: Build APK
-        run: bash scripts/build-android.sh
+        run: scripts/build-android.sh
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
 
@@ -60,13 +60,13 @@ jobs:
           TAG="${{ github.ref_name }}"
           case "$TAG" in
             v*) ;;
-            *) TAG=v0.2.0 ;;
+            *) TAG=v0.3.0 ;;
           esac
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" "$APK" \
               --title "IPA Tool $TAG" \
-              --notes "Material 3 Expressive UI, app icons in search results, a Settings page for the Apple ID login, Material You colors, and Send to iDroid."
+              --notes "Browse, Apps, and Games pages with App Store charts, a floating Material 3 Expressive bar, a profile button with Appearance and Account settings, a saved Apple ID, and in-app updates."
           else
             gh release upload "$TAG" "$APK" --clobber
           fi

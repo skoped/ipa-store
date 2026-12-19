@@ -221,9 +221,11 @@ type AppInfo struct {
 	ID         int64   `json:"id"`
 	BundleID   string  `json:"bundleId"`
 	Name       string  `json:"name"`
+	ArtistName string  `json:"artistName"`
 	Version    string  `json:"version"`
 	Price      float64 `json:"price"`
 	ArtworkURL string  `json:"artworkUrl"`
+	genre      string
 }
 
 // AccountInfo returns the signed-in account as JSON, or an empty string when
@@ -327,11 +329,12 @@ func Search(term string, limit int) (string, error) {
 	apps := make([]AppInfo, 0, len(out.Results))
 	for _, item := range out.Results {
 		apps = append(apps, AppInfo{
-			ID:       item.ID,
-			BundleID: item.BundleID,
-			Name:     item.Name,
-			Version:  item.Version,
-			Price:    item.Price,
+			ID:         item.ID,
+			BundleID:   item.BundleID,
+			Name:       item.Name,
+			ArtistName: item.ArtistName,
+			Version:    item.Version,
+			Price:      item.Price,
 			// Ask the Apple CDN for a 200x200 icon instead of the 100x100 one.
 			ArtworkURL: strings.ReplaceAll(item.ArtworkURL, "100x100", "200x200"),
 		})
@@ -438,7 +441,7 @@ func Download(appID int64, bundleID, outputDir string, acquireLicense bool, prog
 		return "", err
 	}
 
-	if !out.SinfsApplied {
+	if out.SinfsApplied {
 		if err := s.store.ReplicateSinf(appstore.ReplicateSinfInput{Sinfs: out.Sinfs, PackagePath: out.DestinationPath}); err != nil {
 			return "", fmt.Errorf("apply package metadata: %w", err)
 		}

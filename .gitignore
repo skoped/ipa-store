@@ -3,6 +3,7 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+android/app/ipatool.jks
 
 # Built native libraries and Go bindings (made by scripts/build-android.sh)
 android/app/libs/

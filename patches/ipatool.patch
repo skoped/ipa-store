@@ -21,3 +21,37 @@ index 24fd47d..129ba94 100644
  	Version      string     `json:"version,omitempty"`
  	Price        float64    `json:"price,omitempty"`
  	PurchaseDate time.Time  `json:"purchaseDate,omitzero"`
+diff --git a/pkg/appstore/appstore.go b/pkg/appstore/appstore.go
+index d058fcc..0f927b6 100644
+--- a/pkg/appstore/appstore.go
++++ b/pkg/appstore/appstore.go
+@@ -21,6 +21,8 @@ type AppStore interface {
+ 	AccountInfo() (AccountInfoOutput, error)
+ 	// Revoke revokes the active credentials.
+ 	Revoke() error
++	// CountryCode returns the lowercase ISO country code for a storefront.
++	CountryCode(storeFront string) (string, error)
+ 	// Lookup looks apps up by bundle identifier or numeric app ID.
+ 	Lookup(input LookupInput) (LookupOutput, error)
+ 	// Search searches the App Store for apps matching the specified term.
+diff --git a/pkg/appstore/storefront.go b/pkg/appstore/storefront.go
+index 6172a4c..b8e9eaa 100644
+--- a/pkg/appstore/storefront.go
++++ b/pkg/appstore/storefront.go
+@@ -32,6 +32,16 @@ type storefrontBagResult struct {
+ 
+ type storefrontMapping struct{ id, country string }
+ 
++// CountryCode returns the lowercase ISO country code for a storefront.
++func (t *appstore) CountryCode(storeFront string) (string, error) {
++	country, err := t.countryCodeFromStoreFront(storeFront)
++	if err != nil {
++		return "", err
++	}
++
++	return strings.ToLower(country), nil
++}
++
+ func (t *appstore) countryCodeFromStoreFront(storeFront string) (string, error) {
+ 	if !validStorefrontIdentifier(storefrontIdentifier(storeFront)) {
+ 		return "", storefrontMappingError(storeFront)

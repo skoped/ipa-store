@@ -51,7 +51,10 @@ mkdir -p "$ROOT/android/app/libs"
   gomobile bind -target=android/arm64 -androidapi 24 \
     -javapkg=com.ipatool.gui -o "$ROOT/android/app/libs/ipatool.aar" .)
 
-# 4. Debug APK.
+# 4. Debug APK, signed with the fixed update key.
+if [ ! -f "$ROOT/android/app/ipatool.jks" ]; then
+  base64 --decode "$ROOT/android/ipatool-keystore.b64" > "$ROOT/android/app/ipatool.jks"
+fi
 (cd "$ROOT/android" && gradle :app:assembleDebug --no-daemon)
 
 echo "APK: $ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
