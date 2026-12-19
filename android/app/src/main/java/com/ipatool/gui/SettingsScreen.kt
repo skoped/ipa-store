@@ -2,26 +2,15 @@
 
 package com.ipatool.gui
 
-import android.content.ClipData
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
-import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,20 +22,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -55,10 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
@@ -66,27 +50,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -95,43 +66,52 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import coil3.compose.AsyncImage
-import com.ipatool.gui.mobile.Mobile
-import com.ipatool.gui.mobile.Progress
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
+
+internal val CHART_COUNTRIES = listOf(
+    "us" to "United States",
+    "gb" to "United Kingdom",
+    "ca" to "Canada",
+    "au" to "Australia",
+    "de" to "Germany",
+    "fr" to "France",
+    "es" to "Spain",
+    "it" to "Italy",
+    "nl" to "Netherlands",
+    "ie" to "Ireland",
+    "se" to "Sweden",
+    "pl" to "Poland",
+    "in" to "India",
+    "jp" to "Japan",
+    "kr" to "South Korea",
+    "sg" to "Singapore",
+    "ae" to "United Arab Emirates",
+    "br" to "Brazil",
+    "mx" to "Mexico",
+    "nz" to "New Zealand",
+)
+
+internal fun countryName(code: String): String {
+    if (code.isBlank()) return "Automatic (account store)"
+    return CHART_COUNTRIES.firstOrNull { it.first == code.lowercase() }?.second ?: code.uppercase()
+}
 
 @Composable
 internal fun SettingsScreen(
     tab: Int,
     onTabChange: (Int) -> Unit,
     onClose: () -> Unit,
-    signedIn: Boolean,
-    accountName: String,
-    accountEmail: String,
-    email: String,
-    onEmailChange: (String) -> Unit,
-    password: String,
-    onPasswordChange: (String) -> Unit,
-    authCode: String,
-    onAuthCodeChange: (String) -> Unit,
-    needs2fa: Boolean,
-    authBusy: Boolean,
-    authMessage: String,
-    onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
+    saveFolder: SaveFolder,
+    folderError: String,
+    onChooseFolder: (Uri) -> Unit,
+    onUseDefaultFolder: () -> Unit,
+    chartCountry: String,
+    appCountry: String,
+    onChartCountryChange: (String) -> Unit,
     versionName: String,
     updateAvailable: UpdateInfo?,
     updateChecking: Boolean,
@@ -143,100 +123,199 @@ internal fun SettingsScreen(
     onCheckUpdate: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
+    signedIn: Boolean,
+    accountName: String,
+    accountEmail: String,
+    accounts: List<SavedAccount>,
+    onSwitchAccount: (String) -> Unit,
+    onRemoveAccount: (String) -> Unit,
+    showAddAccount: Boolean,
+    onShowAddAccountChange: (Boolean) -> Unit,
+    email: String,
+    onEmailChange: (String) -> Unit,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    authCode: String,
+    onAuthCodeChange: (String) -> Unit,
+    needs2fa: Boolean,
+    authBusy: Boolean,
+    authMessage: String,
+    authError: Boolean,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    autoUpdateEnabled: Boolean,
+    onAutoUpdateEnabledChange: (Boolean) -> Unit,
+    autoUpdateAllowMobile: Boolean,
+    onAutoUpdateAllowMobileChange: (Boolean) -> Unit,
+    autoUpdateChecking: Boolean,
+    autoUpdateLastCheck: Long,
+    autoUpdateStatus: List<String>,
+    onAutoUpdateNow: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
         ) {
-            IconButton(onClick = onClose) {
-                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                }
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
             }
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-            )
-        }
 
-        PrimaryTabRow(
-            selectedTabIndex = tab,
-            modifier = Modifier.padding(top = 8.dp),
+            PrimaryTabRow(
+                selectedTabIndex = tab,
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                Tab(
+                    selected = tab == 0,
+                    onClick = { onTabChange(0) },
+                    text = {
+                        Text(
+                            text = "Appearance",
+                            fontWeight = if (tab == 0) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    },
+                )
+                Tab(
+                    selected = tab == 1,
+                    onClick = { onTabChange(1) },
+                    text = {
+                        Text(
+                            text = "Account",
+                            fontWeight = if (tab == 1) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    },
+                )
+            }
+
+            if (tab == 0) {
+                AppearanceSettings(
+                    modifier = Modifier.weight(1f),
+                    themeMode = themeMode,
+                    onThemeModeChange = onThemeModeChange,
+                    dynamicColor = dynamicColor,
+                    onDynamicColorChange = onDynamicColorChange,
+                    saveFolder = saveFolder,
+                    folderError = folderError,
+                    onChooseFolder = onChooseFolder,
+                    onUseDefaultFolder = onUseDefaultFolder,
+                    chartCountry = chartCountry,
+                    appCountry = appCountry,
+                    onChartCountryChange = onChartCountryChange,
+                    versionName = versionName,
+                    updateAvailable = updateAvailable,
+                    updateChecking = updateChecking,
+                    updateDownloading = updateDownloading,
+                    updateProgressDone = updateProgressDone,
+                    updateProgressTotal = updateProgressTotal,
+                    updateReady = updateReady,
+                    updateMessage = updateMessage,
+                    onCheckUpdate = onCheckUpdate,
+                    onDownloadUpdate = onDownloadUpdate,
+                    onInstallUpdate = onInstallUpdate,
+                )
+            } else {
+                AccountSettings(
+                    modifier = Modifier.weight(1f),
+                    signedIn = signedIn,
+                    accountName = accountName,
+                    accountEmail = accountEmail,
+                    accounts = accounts,
+                    onSwitchAccount = onSwitchAccount,
+                    onRemoveAccount = onRemoveAccount,
+                    showAddAccount = showAddAccount,
+                    onShowAddAccountChange = onShowAddAccountChange,
+                    email = email,
+                    onEmailChange = onEmailChange,
+                    password = password,
+                    onPasswordChange = onPasswordChange,
+                    authCode = authCode,
+                    onAuthCodeChange = onAuthCodeChange,
+                    needs2fa = needs2fa,
+                    authBusy = authBusy,
+                    authMessage = authMessage,
+                    authError = authError,
+                    onSignIn = onSignIn,
+                    onSignOut = onSignOut,
+                    autoUpdateEnabled = autoUpdateEnabled,
+                    onAutoUpdateEnabledChange = onAutoUpdateEnabledChange,
+                    autoUpdateAllowMobile = autoUpdateAllowMobile,
+                    onAutoUpdateAllowMobileChange = onAutoUpdateAllowMobileChange,
+                    autoUpdateChecking = autoUpdateChecking,
+                    autoUpdateLastCheck = autoUpdateLastCheck,
+                    autoUpdateStatus = autoUpdateStatus,
+                    onAutoUpdateNow = onAutoUpdateNow,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Tab(
-                selected = tab == 0,
-                onClick = { onTabChange(0) },
-                text = {
-                    Text(
-                        text = "Appearance",
-                        fontWeight = if (tab == 0) FontWeight.Bold else FontWeight.Normal,
-                    )
-                },
-            )
-            Tab(
-                selected = tab == 1,
-                onClick = { onTabChange(1) },
-                text = {
-                    Text(
-                        text = "Account",
-                        fontWeight = if (tab == 1) FontWeight.Bold else FontWeight.Normal,
-                    )
-                },
-            )
+            content()
         }
+    }
+}
 
-        if (tab == 0) {
-            AppearanceSettings(
-                modifier = Modifier.weight(1f),
-                dynamicColor = dynamicColor,
-                onDynamicColorChange = onDynamicColorChange,
-                versionName = versionName,
-                updateAvailable = updateAvailable,
-                updateChecking = updateChecking,
-                updateDownloading = updateDownloading,
-                updateProgressDone = updateProgressDone,
-                updateProgressTotal = updateProgressTotal,
-                updateReady = updateReady,
-                updateMessage = updateMessage,
-                onCheckUpdate = onCheckUpdate,
-                onDownloadUpdate = onDownloadUpdate,
-                onInstallUpdate = onInstallUpdate,
-            )
-        } else {
-            AccountSettings(
-                modifier = Modifier.weight(1f),
-                signedIn = signedIn,
-                accountName = accountName,
-                accountEmail = accountEmail,
-                email = email,
-                onEmailChange = onEmailChange,
-                password = password,
-                onPasswordChange = onPasswordChange,
-                authCode = authCode,
-                onAuthCodeChange = onAuthCodeChange,
-                needs2fa = needs2fa,
-                authBusy = authBusy,
-                authMessage = authMessage,
-                onSignIn = onSignIn,
-                onSignOut = onSignOut,
-            )
-        }
+@Composable
+private fun SettingsTitle(iconRes: Int, title: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(painterResource(iconRes), contentDescription = null)
+        Text(text = title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 internal fun AppearanceSettings(
     modifier: Modifier,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
+    saveFolder: SaveFolder,
+    folderError: String,
+    onChooseFolder: (Uri) -> Unit,
+    onUseDefaultFolder: () -> Unit,
+    chartCountry: String,
+    appCountry: String,
+    onChartCountryChange: (String) -> Unit,
     versionName: String,
     updateAvailable: UpdateInfo?,
     updateChecking: Boolean,
@@ -250,6 +329,11 @@ internal fun AppearanceSettings(
     onInstallUpdate: () -> Unit,
 ) {
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val context = LocalContext.current
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) onChooseFolder(uri)
+    }
+    var countryMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -258,16 +342,43 @@ internal fun AppearanceSettings(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Wallpaper colors / Material You
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_palette, "Theme")
+            Text(
+                text = "System follows your phone. Light or Dark keeps that mode even when the phone uses the other one.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
+                for ((value, label) in modes) {
+                    FilterChip(
+                        selected = themeMode == value,
+                        onClick = { onThemeModeChange(value) },
+                        label = { Text(label) },
+                        leadingIcon = if (themeMode == value) {
+                            {
+                                Icon(
+                                    painterResource(R.drawable.ic_check),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+        }
+
+        SettingsCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(painterResource(R.drawable.ic_palette), contentDescription = null)
@@ -294,142 +405,193 @@ internal fun AppearanceSettings(
             }
         }
 
-        // App updates
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ic_download), contentDescription = null)
-                    Text(text = "App updates", style = MaterialTheme.typography.titleLarge)
-                }
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_folder, "Storage")
+            Text(text = "Save downloaded .ipa files in", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = saveFolder.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (!saveFolder.isDefault) {
                 Text(
-                    text = "Installed version $versionName",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = saveFolder.uri,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+            } else {
                 Text(
-                    text = "Updates install over this app. Your Apple ID and settings stay.",
+                    text = "Default app storage is used until you pick a folder.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(onClick = { folderPicker.launch(null) }) {
+                    Icon(painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Choose folder")
+                }
+                if (!saveFolder.isDefault) {
+                    OutlinedButton(onClick = onUseDefaultFolder) {
+                        Text("Use default")
+                    }
+                }
+            }
+            if (folderError.isNotBlank()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
                 ) {
-                    OutlinedButton(
-                        onClick = onCheckUpdate,
-                        enabled = !updateChecking && !updateDownloading && !updateReady,
-                    ) {
-                        if (updateChecking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = LocalContentColor.current,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(if (updateChecking) "Checking" else "Check for updates")
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(text = folderError, style = MaterialTheme.typography.bodySmall)
+                        CopyButton(text = folderError, label = "Copy error")
                     }
-                    if (updateAvailable != null) {
-                        if (updateReady) {
-                            Button(onClick = onInstallUpdate) {
-                                Text("Install update")
-                            }
-                        } else {
-                            Button(
-                                onClick = onDownloadUpdate,
-                                enabled = !updateDownloading,
-                            ) {
-                                if (updateDownloading) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = LocalContentColor.current,
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                Text(if (updateDownloading) "Downloading" else "Download update")
-                            }
-                        }
+                }
+            }
+        }
+
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_browse, "App Store country")
+            Text(
+                text = "Country for App Store charts. App pages use the same country.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box {
+                OutlinedButton(onClick = { countryMenu = true }) {
+                    Text(countryName(chartCountry))
+                    Spacer(Modifier.width(8.dp))
+                    Text("▾")
+                }
+                DropdownMenu(
+                    expanded = countryMenu,
+                    onDismissRequest = { countryMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Automatic (account store: ${appCountry.uppercase()})") },
+                        onClick = {
+                            countryMenu = false
+                            onChartCountryChange("")
+                        },
+                    )
+                    for ((code, name) in CHART_COUNTRIES) {
+                        DropdownMenuItem(
+                            text = { Text("$name (${code.uppercase()})") },
+                            onClick = {
+                                countryMenu = false
+                                onChartCountryChange(code)
+                            },
+                        )
                     }
+                }
+            }
+        }
+
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_download, "App updates")
+            Text(text = "Installed version $versionName", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = "Updates install over this app. Your Apple ID and settings stay.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onCheckUpdate,
+                    enabled = !updateChecking && !updateDownloading && !updateReady,
+                ) {
+                    if (updateChecking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = LocalContentColor.current,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (updateChecking) "Checking" else "Check for updates")
                 }
                 if (updateAvailable != null) {
-                    Text(
-                        text = "Version ${updateAvailable.tag} is available.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                if (updateDownloading) {
-                    if (updateProgressTotal > 0) {
-                        val fraction = (updateProgressDone.toFloat() / updateProgressTotal).coerceIn(0f, 1f)
-                        LinearWavyProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Text(
-                            text = "${formatBytes(updateProgressDone)} / ${formatBytes(updateProgressTotal)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (updateReady) {
+                        Button(onClick = onInstallUpdate) { Text("Install update") }
                     } else {
-                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text(
-                            text = "${formatBytes(updateProgressDone)} downloaded",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Button(onClick = onDownloadUpdate, enabled = !updateDownloading) {
+                            if (updateDownloading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = LocalContentColor.current,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(if (updateDownloading) "Downloading" else "Download update")
+                        }
                     }
                 }
-                if (updateMessage.isNotEmpty()) {
+            }
+            if (updateAvailable != null) {
+                Text(
+                    text = "Version ${updateAvailable.tag} is available.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (updateDownloading) {
+                if (updateProgressTotal > 0) {
+                    val fraction = (updateProgressDone.toFloat() / updateProgressTotal).coerceIn(0f, 1f)
+                    LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                     Text(
-                        text = updateMessage,
+                        text = "${formatBytes(updateProgressDone)} / ${formatBytes(updateProgressTotal)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = "${formatBytes(updateProgressDone)} downloaded",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-        }
-
-        // About
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ic_info), contentDescription = null)
-                    Text(text = "About", style = MaterialTheme.typography.titleLarge)
-                }
+            if (updateMessage.isNotBlank()) {
                 Text(
-                    text = "IPA Tool $versionName",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = "Downloads .ipa files from the App Store with ipatool. Use them only with apps you own.",
+                    text = updateMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+
+        SettingsCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                AppLogo(size = 52.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(text = "About", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(text = "IPA Tool $versionName", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Text(
+                text = "Downloads .ipa files from the App Store with ipatool. Use them only with apps you own.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Spacer(Modifier.height(24.dp))
@@ -442,6 +604,11 @@ internal fun AccountSettings(
     signedIn: Boolean,
     accountName: String,
     accountEmail: String,
+    accounts: List<SavedAccount>,
+    onSwitchAccount: (String) -> Unit,
+    onRemoveAccount: (String) -> Unit,
+    showAddAccount: Boolean,
+    onShowAddAccountChange: (Boolean) -> Unit,
     email: String,
     onEmailChange: (String) -> Unit,
     password: String,
@@ -451,10 +618,21 @@ internal fun AccountSettings(
     needs2fa: Boolean,
     authBusy: Boolean,
     authMessage: String,
+    authError: Boolean,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
+    autoUpdateEnabled: Boolean,
+    onAutoUpdateEnabledChange: (Boolean) -> Unit,
+    autoUpdateAllowMobile: Boolean,
+    onAutoUpdateAllowMobileChange: (Boolean) -> Unit,
+    autoUpdateChecking: Boolean,
+    autoUpdateLastCheck: Long,
+    autoUpdateStatus: List<String>,
+    onAutoUpdateNow: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    var showForm = !signedIn || showAddAccount
+    var removeTarget by remember { mutableStateOf<SavedAccount?>(null) }
 
     Column(
         modifier = modifier
@@ -463,94 +641,175 @@ internal fun AccountSettings(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_account, "Apple ID")
+
+            if (signedIn) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_account), contentDescription = null)
-                    Text(text = "Apple ID", style = MaterialTheme.typography.titleLarge)
-                }
-
-                if (signedIn) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Avatar(
-                            email = accountEmail,
-                            name = accountName,
-                            modifier = Modifier.size(56.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            if (accountName.isNotBlank()) {
-                                Text(
-                                    text = accountName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                    Avatar(email = accountEmail, name = accountName, modifier = Modifier.size(56.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (accountName.isNotBlank()) {
                             Text(
-                                text = accountEmail,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = accountName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
-                    }
-                    Text(
-                        text = "Your Apple ID is saved on this phone. It stays signed in when you close the app and when you install an update.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        enabled = !authBusy,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_logout),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                        Text(
+                            text = accountEmail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Text(
+                            text = "Active",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = "Your Apple ID is saved on this phone. It stays signed in when you close the app and when you install an update.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = onSignOut, enabled = !authBusy) {
+                        Icon(painterResource(R.drawable.ic_logout), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Sign out")
                     }
+                    if (!showForm) {
+                        FilledTonalButton(onClick = { onShowAddAccountChange(true) }, enabled = !authBusy) {
+                            Text("Add Apple ID")
+                        }
+                    }
+                }
+            }
+
+            if (accounts.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(text = "Saved Apple IDs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Switch quickly between saved Apple IDs.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                for (account in accounts) {
+                    val active = account.email.equals(accountEmail, ignoreCase = true)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Avatar(email = account.email, name = account.name, modifier = Modifier.size(40.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (account.name.isNotBlank()) {
+                                Text(
+                                    text = account.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = account.email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (active) {
+                            Text(
+                                text = "Active",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            TextButton(
+                                onClick = { onSwitchAccount(account.email) },
+                                enabled = !authBusy,
+                            ) {
+                                Text("Switch")
+                            }
+                        }
+                        IconButton(onClick = { removeTarget = account }) {
+                            Icon(
+                                painterResource(R.drawable.ic_delete),
+                                contentDescription = "Remove ${account.email}",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showForm) {
+                if (signedIn) {
+                    Text(
+                        text = "Add another Apple ID. The current account stays saved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else {
                     Text(
                         text = "Sign in with your Apple ID. The app saves the account on this phone. The first sign-in can take several minutes while Apple's signing runtime downloads.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = onEmailChange,
+                    label = { Text("Apple ID (email)") },
+                    singleLine = true,
+                    enabled = !authBusy,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = onPasswordChange,
+                    label = { Text("Password") },
+                    singleLine = true,
+                    enabled = !authBusy,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = {
+                        focusManager.clearFocus()
+                        onSignIn()
+                    }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (needs2fa) {
                     OutlinedTextField(
-                        value = email,
-                        onValueChange = onEmailChange,
-                        label = { Text("Apple ID (email)") },
+                        value = authCode,
+                        onValueChange = onAuthCodeChange,
+                        label = { Text("2FA code") },
                         singleLine = true,
                         enabled = !authBusy,
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            imeAction = ImeAction.Next,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = onPasswordChange,
-                        label = { Text("Password") },
-                        singleLine = true,
-                        enabled = !authBusy,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
+                            keyboardType = KeyboardType.NumberPassword,
                             imeAction = ImeAction.Done,
                         ),
                         keyboardActions = KeyboardActions(onDone = {
@@ -559,24 +818,11 @@ internal fun AccountSettings(
                         }),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (needs2fa) {
-                        OutlinedTextField(
-                            value = authCode,
-                            onValueChange = onAuthCodeChange,
-                            label = { Text("2FA code") },
-                            singleLine = true,
-                            enabled = !authBusy,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.NumberPassword,
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(onDone = {
-                                focusManager.clearFocus()
-                                onSignIn()
-                            }),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Button(
                         onClick = {
                             focusManager.clearFocus()
@@ -594,9 +840,37 @@ internal fun AccountSettings(
                         }
                         Text(if (needs2fa) "Verify code" else "Sign in")
                     }
+                    if (signedIn) {
+                        OutlinedButton(
+                            onClick = {
+                                onShowAddAccountChange(false)
+                                onPasswordChange("")
+                                onAuthCodeChange("")
+                            },
+                            enabled = !authBusy,
+                        ) {
+                            Text("Cancel")
+                        }
+                    }
                 }
+            }
 
-                if (authMessage.isNotEmpty()) {
+            if (authMessage.isNotBlank()) {
+                if (authError) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(text = authMessage, style = MaterialTheme.typography.bodySmall)
+                            CopyButton(text = authMessage, label = "Copy error")
+                        }
+                    }
+                } else {
                     Text(
                         text = authMessage,
                         style = MaterialTheme.typography.bodySmall,
@@ -606,6 +880,131 @@ internal fun AccountSettings(
             }
         }
 
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_refresh, "Auto-update")
+            Text(
+                text = "Check library apps for newer App Store versions and download updated .ipa files automatically. Off by default.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto-update library apps", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Downloads newer versions for apps in your library.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = autoUpdateEnabled,
+                    onCheckedChange = onAutoUpdateEnabledChange,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Allow mobile data", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = if (autoUpdateAllowMobile) {
+                            "Updates can download on Wi-Fi or mobile data."
+                        } else {
+                            "Wi-Fi only. Auto-updates wait for Wi-Fi."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = autoUpdateAllowMobile,
+                    onCheckedChange = onAutoUpdateAllowMobileChange,
+                )
+            }
+            Text(
+                text = "Last check: ${formatDateTime(autoUpdateLastCheck)}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(onClick = onAutoUpdateNow, enabled = !autoUpdateChecking) {
+                if (autoUpdateChecking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(if (autoUpdateChecking) "Checking" else "Check now")
+            }
+            if (autoUpdateStatus.isNotEmpty()) {
+                SurfacesStatus(autoUpdateStatus)
+            }
+        }
+
         Spacer(Modifier.height(24.dp))
+    }
+
+    removeTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { removeTarget = null },
+            title = { Text("Remove saved Apple ID?") },
+            text = {
+                Text(
+                    if (target.email.equals(accountEmail, ignoreCase = true)) {
+                        "This signs out ${target.email} and removes it from this phone."
+                    } else {
+                        "This removes ${target.email} from this phone."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        removeTarget = null
+                        onRemoveAccount(target.email)
+                    },
+                ) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeTarget = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SurfacesStatus(lines: List<String>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Auto-update status", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            for (line in lines) {
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
