@@ -441,7 +441,7 @@ func Download(appID int64, bundleID, outputDir string, acquireLicense bool, prog
 		return "", err
 	}
 
-	if out.SinfsApplied {
+	if !out.SinfsApplied {
 		if err := s.store.ReplicateSinf(appstore.ReplicateSinfInput{Sinfs: out.Sinfs, PackagePath: out.DestinationPath}); err != nil {
 			return "", fmt.Errorf("apply package metadata: %w", err)
 		}
