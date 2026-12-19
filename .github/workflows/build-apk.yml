@@ -27,20 +27,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
+      - uses: android-actions/setup-android@v3
 
       - name: Install Android packages
-        run: |
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager | tail -1)"
-          fi
-          (yes || true) | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+        run: sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.2'
 
       - name: Install gomobile
         run: |
@@ -49,9 +43,9 @@ jobs:
           gomobile init
 
       - name: Build APK
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          bash scripts/build-android.sh
+        run: scripts/build-android.sh
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
 
       - uses: actions/upload-artifact@v4
         with:
@@ -66,6 +60,13 @@ jobs:
           TAG="${{ github.ref_name }}"
           case "$TAG" in
             v*) ;;
-            *) TAG=v0.1.0 ;;
+            *) TAG=v0.2.0 ;;
           esac
-          gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk --clobber
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$APK" \
+              --title "IPA Tool $TAG" \
+              --notes "Material 3 Expressive UI, app icons in search results, a Settings page for the Apple ID login, Material You colors, and Send to iDroid."
+          else
+            gh release upload "$TAG" "$APK" --clobber
+          fi
