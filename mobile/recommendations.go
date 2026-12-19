@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,6 +77,18 @@ var (
 		{title: "Top Paid Games", feed: "toppaidapplications", genre: "6014", limit: 25, max: 20},
 		{title: "Top Grossing Games", feed: "topgrossingapplications", genre: "6014", limit: 25, max: 20},
 	}
+	browseExtras = []feedSpec{
+		{title: "Top Free Utilities", feed: "topfreeapplications", genre: "6002", limit: 12, max: 12},
+		{title: "Top Free Photo & Video", feed: "topfreeapplications", genre: "6015", limit: 12, max: 12},
+	}
+	appsExtras = []feedSpec{
+		{title: "Top Free Productivity", feed: "topfreeapplications", genre: "6007", limit: 12, max: 12},
+		{title: "Top Free Utilities", feed: "topfreeapplications", genre: "6002", limit: 12, max: 12},
+	}
+	gamesExtras = []feedSpec{
+		{title: "Top Free Action Games", feed: "topfreeapplications", genre: "7001", limit: 12, max: 12},
+		{title: "Top Free Puzzle Games", feed: "topfreeapplications", genre: "7012", limit: 12, max: 12},
+	}
 )
 
 // Recommendations returns the Apple App Store charts for a page.
@@ -83,29 +96,38 @@ var (
 // It uses the signed-in account's App Store country when possible, and US
 // otherwise.
 func Recommendations(page string) (string, error) {
+	return RecommendationsFor(page, "", "")
+}
+
+// RecommendationsFor returns App Store charts for a country, mixed with
+// category rows and a "For you" row built from seeds. seedsJSON is a JSON array
+// of recent search terms or app names. An empty country uses the account
+// storefront. A personal row is omitted when no seed produces results.
+func RecommendationsFor(page, country, seedsJSON string) (string, error) {
+	page = strings.ToLower(strings.TrimSpace(page))
 	specs := browseSpecs
-	switch strings.ToLower(strings.TrimSpace(page)) {
+	extras := browseExtras
+	switch page {
 	case "apps":
 		specs = appsSpecs
+		extras = appsExtras
 	case "games":
 		specs = gamesSpecs
+		extras = gamesExtras
 	}
 
-	country := "us"
-	if s, err := ready(); err == nil {
-		if info, err := s.store.AccountInfo(); err == nil {
-			if code, err := s.store.CountryCode(info.Account.StoreFront); err == nil && len(code) == 2 {
-				country = code
-			}
-		}
-	}
+	country = resolveCountry(country)
 
 	client := &http.Client{Timeout: 20 * time.Second}
-	shelves := make([]Shelf, len(specs))
-	errs := make([]error, len(specs))
+	allSpecs := make([]feedSpec, 0, len(specs)+len(extras))
+	allSpecs = append(allSpecs, specs...)
+	allSpecs = append(allSpecs, extras...)
+
+	results := make([]Shelf, len(allSpecs))
+	errs := make([]error, len(allSpecs))
 
 	var wg sync.WaitGroup
-	for index, spec := range specs {
+	for index, spec := range allSpecs {
 		wg.Add(1)
 		go func(index int, spec feedSpec) {
 			defer wg.Done()
@@ -114,29 +136,203 @@ func Recommendations(page string) (string, error) {
 				errs[index] = err
 				return
 			}
-			shelves[index] = Shelf{Title: spec.title, Apps: apps}
+			results[index] = Shelf{Title: spec.title, Apps: apps}
 		}(index, spec)
 	}
-	wg.Wait()
 
-	out := make([]Shelf, 0, len(shelves))
-	for index, shelf := range shelves {
-		if errs[index] != nil || len(shelf.Apps) == 0 {
-			continue
-		}
-		out = append(out, shelf)
+	var personal Shelf
+	seeds := parseSeeds(seedsJSON)
+	if len(seeds) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			apps := fetchPersonal(client, country, seeds)
+			if len(apps) > 0 {
+				personal = Shelf{Title: "For you", Apps: apps}
+			}
+		}()
 	}
 
-	if len(out) == 0 {
-		for _, err := range errs {
-			if err != nil {
-				return "", fmt.Errorf("load App Store charts: %w", err)
+	wg.Wait()
+
+	base := make([]Shelf, 0, len(specs))
+	for index := 0; index < len(specs); index++ {
+		if errs[index] == nil && len(results[index].Apps) > 0 {
+			base = append(base, results[index])
+		}
+	}
+
+	if len(base) == 0 {
+		for index := 0; index < len(specs); index++ {
+			if errs[index] != nil {
+				return "", fmt.Errorf("load App Store charts: %w", errs[index])
 			}
 		}
 		return "", errors.New("load App Store charts: no results")
 	}
 
+	extra := make([]Shelf, 0, len(extras))
+	for index := len(specs); index < len(allSpecs); index++ {
+		if errs[index] == nil && len(results[index].Apps) > 0 {
+			extra = append(extra, results[index])
+		}
+	}
+
+	out := make([]Shelf, 0, 1+len(base)+len(extra))
+	if len(personal.Apps) > 0 {
+		out = append(out, personal)
+	}
+
+	// Put a category row after each chart row so pages have variety while the
+	// real App Store charts stay at the top of each section.
+	for index, shelf := range base {
+		out = append(out, shelf)
+		if index < len(extra) {
+			out = append(out, extra[index])
+		}
+	}
+
 	return marshal(out)
+}
+
+func resolveCountry(country string) string {
+	country = strings.ToLower(strings.TrimSpace(country))
+	if len(country) == 2 && country[0] >= 'a' && country[0] <= 'z' && country[1] >= 'a' && country[1] <= 'z' {
+		return country
+	}
+
+	if s, err := ready(); err == nil {
+		if info, err := s.store.AccountInfo(); err == nil {
+			if code, err := s.store.CountryCode(info.Account.StoreFront); err == nil && len(code) == 2 {
+				return strings.ToLower(code)
+			}
+		}
+	}
+
+	return "us"
+}
+
+func parseSeeds(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+
+	var values []string
+	if err := json.Unmarshal([]byte(raw), &values); err != nil {
+		return nil
+	}
+
+	seen := make(map[string]bool)
+	seeds := make([]string, 0, 4)
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		key := strings.ToLower(value)
+		if len(value) < 2 || seen[key] {
+			continue
+		}
+		seen[key] = true
+		seeds = append(seeds, value)
+		if len(seeds) == 4 {
+			break
+		}
+	}
+
+	return seeds
+}
+
+type itunesSearchResponse struct {
+	Results []struct {
+		TrackID       int64   `json:"trackId"`
+		BundleID      string  `json:"bundleId"`
+		TrackName     string  `json:"trackName"`
+		ArtistName    string  `json:"artistName"`
+		Version       string  `json:"version"`
+		Price         float64 `json:"price"`
+		ArtworkURL100 string  `json:"artworkUrl100"`
+		PrimaryGenre  string  `json:"primaryGenreName"`
+	} `json:"results"`
+}
+
+// fetchPersonal searches the public App Store catalog for apps related to the
+// user's recent searches and apps. It returns apps in a stable order.
+func fetchPersonal(client *http.Client, country string, seeds []string) []AppInfo {
+	type result struct {
+		index int
+		apps  []AppInfo
+	}
+
+	channel := make(chan result, len(seeds))
+
+	for index, seed := range seeds {
+		go func(index int, seed string) {
+			endpoint := fmt.Sprintf("https://itunes.apple.com/search?term=%s&entity=software&limit=6&country=%s", url.QueryEscape(seed), country)
+			response, err := client.Get(endpoint)
+			if err != nil {
+				channel <- result{index: index}
+				return
+			}
+			defer response.Body.Close()
+			if response.StatusCode != http.StatusOK {
+				channel <- result{index: index}
+				return
+			}
+
+			data, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
+			if err != nil {
+				channel <- result{index: index}
+				return
+			}
+
+			var decoded itunesSearchResponse
+			if json.Unmarshal(data, &decoded) != nil {
+				channel <- result{index: index}
+				return
+			}
+
+			apps := make([]AppInfo, 0, len(decoded.Results))
+			for _, item := range decoded.Results {
+				if item.TrackID == 0 || item.TrackName == "" {
+					continue
+				}
+				apps = append(apps, AppInfo{
+					ID:         item.TrackID,
+					BundleID:   item.BundleID,
+					Name:       item.TrackName,
+					ArtistName: item.ArtistName,
+					Version:    item.Version,
+					Price:      item.Price,
+					ArtworkURL: strings.ReplaceAll(item.ArtworkURL100, "100x100", "200x200"),
+					Genre:      item.PrimaryGenre,
+				})
+			}
+
+			channel <- result{index: index, apps: apps}
+		}(index, seed)
+	}
+
+	ordered := make([][]AppInfo, len(seeds))
+	for range seeds {
+		item := <-channel
+		ordered[item.index] = item.apps
+	}
+
+	seen := make(map[int64]bool)
+	out := make([]AppInfo, 0, 20)
+	for _, apps := range ordered {
+		for _, app := range apps {
+			if seen[app.ID] {
+				continue
+			}
+			seen[app.ID] = true
+			out = append(out, app)
+			if len(out) == 12 {
+				return out
+			}
+		}
+	}
+
+	return out
 }
 
 func fetchShelf(client *http.Client, country string, spec feedSpec) ([]AppInfo, error) {
@@ -167,7 +363,7 @@ func fetchShelf(client *http.Client, country string, spec feedSpec) ([]AppInfo, 
 	if spec.excludeGames {
 		filtered := apps[:0]
 		for _, app := range apps {
-			if app.genre != "Games" {
+			if app.Genre != "Games" {
 				filtered = append(filtered, app)
 			}
 		}
@@ -226,7 +422,7 @@ func parseFeed(data []byte) ([]AppInfo, error) {
 			ArtistName: entry.Artist.Label,
 			Price:      price,
 			ArtworkURL: artwork,
-			genre:      entry.Category.Attributes.Label,
+			Genre:      entry.Category.Attributes.Label,
 		})
 	}
 
