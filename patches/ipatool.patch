@@ -9,13 +9,14 @@ index 9451e4c..957d7a1 100644
  package unicorn
  
 diff --git a/pkg/appstore/app.go b/pkg/appstore/app.go
-index 24fd47d..1bed953 100644
+index 24fd47d..129ba94 100644
 --- a/pkg/appstore/app.go
 +++ b/pkg/appstore/app.go
-@@ -10,6 +10,7 @@ type App struct {
+@@ -10,6 +10,8 @@ type App struct {
  	ID           int64      `json:"trackId,omitempty"`
  	BundleID     string     `json:"bundleId,omitempty"`
  	Name         string     `json:"trackName,omitempty"`
++	ArtistName   string     `json:"artistName,omitempty"`
 +	ArtworkURL   string     `json:"artworkUrl100,omitempty"`
  	Version      string     `json:"version,omitempty"`
  	Price        float64    `json:"price,omitempty"`
