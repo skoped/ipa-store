@@ -43,7 +43,7 @@ jobs:
           gomobile init
 
       - name: Build APK
-        run: scripts/build-android.sh
+        run: bash scripts/build-android.sh
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
 
