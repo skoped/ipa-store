@@ -1,17 +1,22 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.ipatool.gui
 
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,10 +28,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,6 +47,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -48,23 +57,26 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -82,6 +95,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
@@ -93,17 +107,33 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 
 data class AppItem(
     val id: Long,
     val bundleId: String,
     val name: String,
+    val artistName: String,
     val version: String,
     val price: Double,
     val artworkUrl: String,
 )
 
-private const val IDROID_PACKAGE = "dev.idroid.panel"
+data class Shelf(
+    val title: String,
+    val apps: List<AppItem>,
+)
+
+data class UpdateInfo(
+    val tag: String,
+    val url: String,
+)
+
+internal const val IDROID_PACKAGE = "dev.idroid.panel"
+internal const val RELEASES_API = "https://api.github.com/repos/skoped/ipatool-android/releases/latest"
+internal const val UPDATE_ASSET = "app-debug.apk"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,9 +172,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun IpaToolTheme(dynamicColor: Boolean, content: @Composable () -> Unit) {
+internal fun IpaToolTheme(dynamicColor: Boolean, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val darkTheme = isSystemInDarkTheme()
     val colorScheme = when {
@@ -162,7 +191,7 @@ private fun IpaToolTheme(dynamicColor: Boolean, content: @Composable () -> Unit)
     )
 }
 
-private fun formatBytes(value: Long): String {
+internal fun formatBytes(value: Long): String {
     if (value < 1024) return "$value B"
     val units = arrayOf("KB", "MB", "GB")
     var size = value.toDouble()
@@ -174,12 +203,15 @@ private fun formatBytes(value: Long): String {
     return String.format("%.1f %s", size, units[unit])
 }
 
-private fun isIdroidInstalled(context: Context): Boolean =
+internal fun priceLabel(app: AppItem): String =
+    if (app.price > 0) String.format("$%.2f", app.price) else "Free"
+
+internal fun isIdroidInstalled(context: Context): Boolean =
     runCatching { context.packageManager.getPackageInfo(IDROID_PACKAGE, 0) }.isSuccess
 
 // Sends the downloaded .ipa to iDroid when it is installed, or opens the
 // Android share menu so the user can pick iDroid or another app.
-private fun sendIpa(context: Context, path: String) {
+internal fun sendIpa(context: Context, path: String) {
     runCatching {
         val file = File(path)
         if (!file.exists()) {
@@ -205,8 +237,156 @@ private fun sendIpa(context: Context, path: String) {
     }
 }
 
+// Apple does not give apps a profile picture for an Apple ID. Use the
+// Gravatar picture for the account email when one exists. Otherwise the
+// avatar shows the first letter of the account.
+internal fun gravatarUrl(email: String): String {
+    val address = email.trim().lowercase()
+    if (address.isEmpty()) return ""
+    val hash = MessageDigest.getInstance("MD5")
+        .digest(address.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+    return "https://www.gravatar.com/avatar/$hash?d=404&s=200"
+}
+
+internal fun parseApp(item: JSONObject): AppItem = AppItem(
+    id = item.optLong("id"),
+    bundleId = item.optString("bundleId"),
+    name = item.optString("name"),
+    artistName = item.optString("artistName"),
+    version = item.optString("version"),
+    price = item.optDouble("price", 0.0),
+    artworkUrl = item.optString("artworkUrl"),
+)
+
+internal fun parseShelves(json: String): List<Shelf> {
+    val array = JSONArray(json)
+    val shelves = ArrayList<Shelf>(array.length())
+    for (i in 0 until array.length()) {
+        val obj = array.getJSONObject(i)
+        val appsArray = obj.optJSONArray("apps") ?: JSONArray()
+        val apps = ArrayList<AppItem>(appsArray.length())
+        for (j in 0 until appsArray.length()) {
+            apps.add(parseApp(appsArray.getJSONObject(j)))
+        }
+        if (apps.isNotEmpty()) {
+            shelves.add(Shelf(title = obj.optString("title"), apps = apps))
+        }
+    }
+    return shelves
+}
+
+internal fun isNewerVersion(candidate: String, current: String): Boolean {
+    fun parts(value: String): List<Int> =
+        value.trim().trimStart('v', 'V').split('.', '-').mapNotNull { it.toIntOrNull() }
+
+    val a = parts(candidate)
+    val b = parts(current)
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val x = a.getOrElse(i) { 0 }
+        val y = b.getOrElse(i) { 0 }
+        if (x != y) return x > y
+    }
+    return false
+}
+
+internal fun fetchLatestRelease(): UpdateInfo {
+    val connection = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 15000
+        setRequestProperty("Accept", "application/vnd.github+json")
+        setRequestProperty("User-Agent", "IPA-Tool-Android")
+    }
+    try {
+        val code = connection.responseCode
+        if (code != 200) throw IllegalStateException("GitHub returned HTTP $code.")
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        val obj = JSONObject(body)
+        val tag = obj.optString("tag_name")
+        val assets = obj.optJSONArray("assets") ?: JSONArray()
+        var url = ""
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            if (asset.optString("name") == UPDATE_ASSET) {
+                url = asset.optString("browser_download_url")
+                break
+            }
+        }
+        if (tag.isBlank() || url.isBlank()) {
+            throw IllegalStateException("The latest release has no APK file.")
+        }
+        return UpdateInfo(tag = tag, url = url)
+    } finally {
+        connection.disconnect()
+    }
+}
+
+internal fun downloadUpdateApk(url: String, dest: File, onProgress: (Long, Long) -> Unit) {
+    dest.parentFile?.mkdirs()
+    val temp = File(dest.parentFile, dest.name + ".part")
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 20000
+        readTimeout = 30000
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "IPA-Tool-Android")
+    }
+    try {
+        val code = connection.responseCode
+        if (code != 200) throw IllegalStateException("Download returned HTTP $code.")
+        val total = connection.contentLengthLong
+        var done = 0L
+        connection.inputStream.use { input ->
+            temp.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    output.write(buffer, 0, read)
+                    done += read
+                    onProgress(done, total)
+                }
+            }
+        }
+        if (dest.exists()) dest.delete()
+        if (!temp.renameTo(dest)) {
+            temp.copyTo(dest, overwrite = true)
+            temp.delete()
+        }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+// Opens the Android installer for a downloaded update APK. When the app is not
+// allowed to install packages, it opens the system setting first.
+internal fun installUpdateApk(context: Context, file: File): String? {
+    if (!file.exists()) {
+        return "The update file is missing. Download it again."
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}"),
+                )
+            )
+        }
+        return "Allow installs from IPA Tool, then tap Install update again."
+    }
+    return runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        null
+    }.getOrElse { it.message ?: "Could not open the installer." }
+}
+
 @Composable
-private fun AppScreen(
+internal fun AppScreen(
     initError: Throwable?,
     outputDir: File,
     dynamicColor: Boolean,
@@ -218,10 +398,12 @@ private fun AppScreen(
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.2.0"
+        }.getOrNull() ?: "0.3.0"
     }
 
-    var tab by rememberSaveable { mutableStateOf(0) }
+    var page by rememberSaveable { mutableStateOf(0) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsTab by rememberSaveable { mutableStateOf(0) }
 
     var accountName by remember { mutableStateOf("") }
     var accountEmail by remember { mutableStateOf("") }
@@ -235,16 +417,32 @@ private fun AppScreen(
 
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
+    var searchActive by remember { mutableStateOf(false) }
     var searchMessage by remember { mutableStateOf("") }
     val results = remember { mutableStateListOf<AppItem>() }
 
+    val shelvesByPage = remember { mutableStateMapOf<Int, List<Shelf>>() }
+    val pageLoading = remember { mutableStateMapOf<Int, Boolean>() }
+    val pageErrors = remember { mutableStateMapOf<Int, String>() }
+
+    var selectedApp by remember { mutableStateOf<AppItem?>(null) }
+
     var acquireLicense by remember { mutableStateOf(false) }
     var downloadingId by remember { mutableLongStateOf(-1L) }
+    var downloadTargetId by remember { mutableLongStateOf(-1L) }
     var progressDone by remember { mutableLongStateOf(0L) }
     var progressTotal by remember { mutableLongStateOf(-1L) }
     var downloadMessage by remember { mutableStateOf("") }
     var downloadedId by remember { mutableLongStateOf(-1L) }
     var downloadedPath by remember { mutableStateOf("") }
+
+    var updateAvailable by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateProgressDone by remember { mutableLongStateOf(0L) }
+    var updateProgressTotal by remember { mutableLongStateOf(-1L) }
+    var updateReadyPath by remember { mutableStateOf("") }
+    var updateMessage by remember { mutableStateOf("") }
 
     fun refreshAccount() {
         scope.launch {
@@ -257,8 +455,110 @@ private fun AppScreen(
         }
     }
 
+    fun loadRecommendations(target: Int) {
+        if (pageLoading[target] == true) return
+        pageLoading[target] = true
+        val key = when (target) {
+            1 -> "apps"
+            2 -> "games"
+            else -> "browse"
+        }
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { Mobile.recommendations(key) }
+            }
+            result.onSuccess { json ->
+                shelvesByPage[target] = parseShelves(json)
+                pageErrors.remove(target)
+            }.onFailure {
+                pageErrors[target] = it.message ?: "Could not load App Store charts."
+            }
+            pageLoading[target] = false
+        }
+    }
+
+    fun checkForUpdates(silent: Boolean) {
+        if (updateChecking || updateDownloading) return
+        updateChecking = true
+        if (!silent) updateMessage = "Checking GitHub for a new version..."
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { fetchLatestRelease() }
+            }
+            result.onSuccess { info ->
+                if (isNewerVersion(info.tag, versionName)) {
+                    updateAvailable = info
+                    updateMessage = "Version ${info.tag} is available."
+                } else {
+                    updateAvailable = null
+                    updateMessage = "You have the latest version."
+                }
+            }.onFailure {
+                if (!silent) updateMessage = it.message ?: "Could not check for updates."
+            }
+            updateChecking = false
+        }
+    }
+
+    fun startUpdateDownload() {
+        val info = updateAvailable ?: return
+        if (updateDownloading) return
+        updateDownloading = true
+        updateProgressDone = 0L
+        updateProgressTotal = -1L
+        updateReadyPath = ""
+        updateMessage = "Downloading ${info.tag}..."
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val dest = File(context.cacheDir, "updates/app-update.apk")
+                    downloadUpdateApk(info.url, dest) { done, total ->
+                        mainHandler.post {
+                            updateProgressDone = done
+                            updateProgressTotal = total
+                        }
+                    }
+                    dest
+                }
+            }
+            result.onSuccess { file ->
+                updateReadyPath = file.absolutePath
+                updateMessage = "Downloaded ${info.tag}. Tap Install update. Your Apple ID and settings stay."
+            }.onFailure {
+                updateMessage = it.message ?: "Update download failed."
+            }
+            updateDownloading = false
+        }
+    }
+
+    fun startUpdateInstall() {
+        val path = updateReadyPath
+        if (path.isEmpty()) return
+        val error = installUpdateApk(context, File(path))
+        if (error != null) {
+            updateMessage = error
+            if (!File(path).exists()) updateReadyPath = ""
+        }
+    }
+
     LaunchedEffect(Unit) {
-        if (initError == null) refreshAccount()
+        if (initError == null) {
+            refreshAccount()
+            checkForUpdates(silent = true)
+        }
+    }
+
+    LaunchedEffect(page, showSettings) {
+        if (initError == null && !showSettings && !shelvesByPage.containsKey(page) &&
+            pageErrors[page] == null && pageLoading[page] != true
+        ) {
+            loadRecommendations(page)
+        }
+    }
+
+    fun openSettings(tab: Int) {
+        settingsTab = tab
+        showSettings = true
     }
 
     fun signIn() {
@@ -281,8 +581,11 @@ private fun AppScreen(
                     needs2fa = false
                     authCode = ""
                     password = ""
-                    authMessage = "Signed in."
-                    tab = 0
+                    authMessage = "Signed in. Your Apple ID stays saved on this phone."
+                    // Charts use the account's App Store country. Load again.
+                    shelvesByPage.clear()
+                    pageErrors.clear()
+                    loadRecommendations(page)
                 }
             }.onFailure {
                 authMessage = it.message ?: "Sign-in failed."
@@ -297,11 +600,17 @@ private fun AppScreen(
             accountName = ""
             accountEmail = ""
             results.clear()
+            searchActive = false
             searchMessage = ""
+            selectedApp = null
             downloadedId = -1L
             downloadedPath = ""
             downloadMessage = ""
+            downloadTargetId = -1L
             authMessage = "Signed out."
+            shelvesByPage.clear()
+            pageErrors.clear()
+            loadRecommendations(page)
         }
     }
 
@@ -309,6 +618,7 @@ private fun AppScreen(
         val term = query.trim()
         if (term.isEmpty() || searching || accountEmail.isEmpty()) return
         searching = true
+        searchActive = true
         searchMessage = "Searching..."
         scope.launch {
             val result = runCatching {
@@ -318,29 +628,28 @@ private fun AppScreen(
                 val array = JSONArray(json)
                 results.clear()
                 for (i in 0 until array.length()) {
-                    val item = array.getJSONObject(i)
-                    results.add(
-                        AppItem(
-                            id = item.optLong("id"),
-                            bundleId = item.optString("bundleId"),
-                            name = item.optString("name"),
-                            version = item.optString("version"),
-                            price = item.optDouble("price", 0.0),
-                            artworkUrl = item.optString("artworkUrl"),
-                        )
-                    )
+                    results.add(parseApp(array.getJSONObject(i)))
                 }
                 searchMessage = if (results.isEmpty()) "No apps found." else "${results.size} apps found."
             }.onFailure {
+                results.clear()
                 searchMessage = it.message ?: "Search failed."
             }
             searching = false
         }
     }
 
+    fun clearSearch() {
+        query = ""
+        searchActive = false
+        searchMessage = ""
+        results.clear()
+    }
+
     fun download(app: AppItem) {
         if (downloadingId >= 0) return
         downloadingId = app.id
+        downloadTargetId = app.id
         progressDone = 0
         progressTotal = -1
         downloadedId = -1L
@@ -369,707 +678,132 @@ private fun AppScreen(
         }
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-                    label = { Text("Search") },
-                )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(painterResource(R.drawable.ic_settings), contentDescription = null) },
-                    label = { Text("Settings") },
-                )
-            }
-        },
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            when {
-                initError != null -> InitError(initError)
-                tab == 0 -> SearchScreen(
-                    signedIn = accountEmail.isNotEmpty(),
-                    onOpenSettings = { tab = 1 },
-                    query = query,
-                    onQueryChange = { query = it },
-                    searching = searching,
-                    searchMessage = searchMessage,
-                    onSearch = { search() },
-                    acquireLicense = acquireLicense,
-                    onAcquireLicenseChange = { acquireLicense = it },
-                    results = results,
-                    downloadingId = downloadingId,
-                    progressDone = progressDone,
-                    progressTotal = progressTotal,
-                    downloadMessage = downloadMessage,
-                    downloadedId = downloadedId,
-                    downloadedPath = downloadedPath,
-                    onDownload = { download(it) },
-                )
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        when {
+            initError != null -> InitError(initError, Modifier.statusBarsPadding())
 
-                else -> SettingsScreen(
-                    signedIn = accountEmail.isNotEmpty(),
-                    accountName = accountName,
-                    accountEmail = accountEmail,
-                    email = email,
-                    onEmailChange = { email = it },
-                    password = password,
-                    onPasswordChange = { password = it },
-                    authCode = authCode,
-                    onAuthCodeChange = { authCode = it.filter { ch -> ch.isDigit() }.take(6) },
-                    needs2fa = needs2fa,
-                    authBusy = authBusy,
-                    authMessage = authMessage,
-                    onSignIn = { signIn() },
-                    onSignOut = { signOut() },
-                    dynamicColor = dynamicColor,
-                    onDynamicColorChange = onDynamicColorChange,
-                    versionName = versionName,
-                )
-            }
-        }
-    }
-}
+            showSettings -> SettingsScreen(
+                tab = settingsTab,
+                onTabChange = { settingsTab = it },
+                onClose = { showSettings = false },
+                signedIn = accountEmail.isNotEmpty(),
+                accountName = accountName,
+                accountEmail = accountEmail,
+                email = email,
+                onEmailChange = { email = it },
+                password = password,
+                onPasswordChange = { password = it },
+                authCode = authCode,
+                onAuthCodeChange = { authCode = it.filter { ch -> ch.isDigit() }.take(6) },
+                needs2fa = needs2fa,
+                authBusy = authBusy,
+                authMessage = authMessage,
+                onSignIn = { signIn() },
+                onSignOut = { signOut() },
+                dynamicColor = dynamicColor,
+                onDynamicColorChange = onDynamicColorChange,
+                versionName = versionName,
+                updateAvailable = updateAvailable,
+                updateChecking = updateChecking,
+                updateDownloading = updateDownloading,
+                updateProgressDone = updateProgressDone,
+                updateProgressTotal = updateProgressTotal,
+                updateReady = updateReadyPath.isNotEmpty(),
+                updateMessage = updateMessage,
+                onCheckUpdate = { checkForUpdates(silent = false) },
+                onDownloadUpdate = { startUpdateDownload() },
+                onInstallUpdate = { startUpdateInstall() },
+            )
 
-@Composable
-private fun InitError(error: Throwable) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("IPA Tool", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
-        Text(
-            text = "Core setup failed: ${error.message}",
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyLarge,
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SearchScreen(
-    signedIn: Boolean,
-    onOpenSettings: () -> Unit,
-    query: String,
-    onQueryChange: (String) -> Unit,
-    searching: Boolean,
-    searchMessage: String,
-    onSearch: () -> Unit,
-    acquireLicense: Boolean,
-    onAcquireLicenseChange: (Boolean) -> Unit,
-    results: List<AppItem>,
-    downloadingId: Long,
-    progressDone: Long,
-    progressTotal: Long,
-    downloadMessage: String,
-    downloadedId: Long,
-    downloadedPath: String,
-    onDownload: (AppItem) -> Unit,
-) {
-    val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val idroidInstalled = remember { isIdroidInstalled(context) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "IPA Tool",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                Text(
-                    text = "Search the App Store and download .ipa files with your Apple ID.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search apps") },
-                leadingIcon = {
-                    Icon(painterResource(R.drawable.ic_search), contentDescription = null)
-                },
-                trailingIcon = {
-                    if (query.isNotEmpty() && !searching) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear search")
-                        }
+            page == 0 -> BrowsePage(
+                signedIn = accountEmail.isNotEmpty(),
+                query = query,
+                onQueryChange = { value ->
+                    query = value
+                    if (value.isBlank()) {
+                        searchActive = false
+                        searchMessage = ""
+                        results.clear()
                     }
                 },
-                singleLine = true,
-                enabled = !searching,
-                shape = RoundedCornerShape(28.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    focusManager.clearFocus()
-                    onSearch()
-                }),
+                searching = searching,
+                searchActive = searchActive,
+                searchMessage = searchMessage,
+                onSearch = { search() },
+                onClearSearch = { clearSearch() },
+                onOpenAccount = { openSettings(1) },
+                shelves = shelvesByPage[0],
+                loading = pageLoading[0] == true,
+                error = pageErrors[0],
+                onRetry = {
+                    pageErrors.remove(0)
+                    loadRecommendations(0)
+                },
+                results = results,
+                onAppClick = { selectedApp = it },
             )
-        }
 
-        item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Button(
-                    onClick = {
-                        focusManager.clearFocus()
-                        onSearch()
-                    },
-                    enabled = !searching && signedIn && query.isNotBlank(),
-                ) {
-                    if (searching) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = LocalContentColor.current,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(if (searching) "Searching" else "Search")
-                }
-                FilterChip(
-                    selected = acquireLicense,
-                    onClick = { onAcquireLicenseChange(!acquireLicense) },
-                    label = { Text("Get free license") },
-                    leadingIcon = {
-                        if (acquireLicense) {
-                            Icon(
-                                painterResource(R.drawable.ic_check),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    },
-                )
-            }
-        }
-
-        if (!signedIn) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(painterResource(R.drawable.ic_account), contentDescription = null)
-                            Column {
-                                Text("Sign in to search", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = "Add your Apple ID in Settings.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
-                        FilledTonalButton(onClick = onOpenSettings) {
-                            Icon(
-                                painterResource(R.drawable.ic_settings),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Open settings")
-                        }
-                    }
-                }
-            }
-        }
-
-        if (searchMessage.isNotEmpty()) {
-            item {
-                Text(
-                    text = searchMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        if (downloadMessage.isNotEmpty()) {
-            item {
-                DownloadCard(
-                    message = downloadMessage,
-                    downloading = downloadingId >= 0,
-                    progressDone = progressDone,
-                    progressTotal = progressTotal,
-                    path = downloadedPath,
-                )
-            }
-        }
-
-        items(results, key = { it.id }) { app ->
-            val downloading = downloadingId == app.id
-            val savedPath = if (downloadedId == app.id) downloadedPath else ""
-            AppRow(
-                app = app,
-                enabled = downloadingId < 0 && signedIn,
-                downloading = downloading,
-                savedPath = savedPath,
-                idroidInstalled = idroidInstalled,
-                onDownload = { onDownload(app) },
-                onSend = { sendIpa(context, savedPath) },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun DownloadCard(
-    message: String,
-    downloading: Boolean,
-    progressDone: Long,
-    progressTotal: Long,
-    path: String,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(painterResource(R.drawable.ic_download), contentDescription = null)
-                Text(text = "Download", style = MaterialTheme.typography.titleMedium)
-            }
-            Text(text = message, style = MaterialTheme.typography.bodyMedium)
-            if (downloading) {
-                if (progressTotal > 0) {
-                    val fraction = (progressDone.toFloat() / progressTotal).coerceIn(0f, 1f)
-                    LinearWavyProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = "${formatBytes(progressDone)} / ${formatBytes(progressTotal)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            else -> ChartsPage(
+                title = if (page == 1) "Apps" else "Games",
+                subtitle = if (page == 1) {
+                    "The top apps the App Store recommends right now."
                 } else {
-                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Text(
-                        text = "${formatBytes(progressDone)} downloaded",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (path.isNotEmpty()) {
-                Text(
-                    text = "File: $path",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                    "The top games the App Store recommends right now."
+                },
+                shelves = shelvesByPage[page],
+                loading = pageLoading[page] == true,
+                error = pageErrors[page],
+                onRetry = {
+                    pageErrors.remove(page)
+                    loadRecommendations(page)
+                },
+                onAppClick = { selectedApp = it },
+            )
         }
-    }
-}
 
-@Composable
-private fun AppIcon(app: AppItem) {
-    Box(
-        modifier = Modifier
-            .size(60.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = app.name.take(1).uppercase(),
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (app.artworkUrl.isNotBlank()) {
-            AsyncImage(
-                model = app.artworkUrl,
-                contentDescription = "${app.name} icon",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+        if (initError == null && !showSettings) {
+            ProfileButton(
+                email = accountEmail,
+                name = accountName,
+                hasUpdate = updateAvailable != null,
+                onClick = { openSettings(settingsTab) },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, end = 16.dp),
+            )
+
+            FloatingBottomBar(
+                page = page,
+                onPageChange = { page = it },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
             )
         }
     }
-}
 
-@Composable
-private fun AppRow(
-    app: AppItem,
-    enabled: Boolean,
-    downloading: Boolean,
-    savedPath: String,
-    idroidInstalled: Boolean,
-    onDownload: () -> Unit,
-    onSend: () -> Unit,
-) {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            AppIcon(app)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = app.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = app.bundleId,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "v${app.version} · " + if (app.price > 0) String.format("$%.2f", app.price) else "Free",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = onDownload,
-                    enabled = enabled && savedPath.isEmpty(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    if (downloading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = LocalContentColor.current,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    } else {
-                        Icon(
-                            painterResource(R.drawable.ic_download),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(if (downloading) "Downloading" else "Download .ipa")
-                }
-                if (savedPath.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    FilledTonalButton(
-                        onClick = onSend,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_send),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (idroidInstalled) "Send to iDroid" else "Send .ipa")
-                    }
-                    Text(
-                        text = if (idroidInstalled) {
-                            "Opens iDroid to install this app."
-                        } else {
-                            "iDroid is not installed. The share menu will open."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsScreen(
-    signedIn: Boolean,
-    accountName: String,
-    accountEmail: String,
-    email: String,
-    onEmailChange: (String) -> Unit,
-    password: String,
-    onPasswordChange: (String) -> Unit,
-    authCode: String,
-    onAuthCodeChange: (String) -> Unit,
-    needs2fa: Boolean,
-    authBusy: Boolean,
-    authMessage: String,
-    onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
-    dynamicColor: Boolean,
-    onDynamicColorChange: (Boolean) -> Unit,
-    versionName: String,
-) {
-    val focusManager = LocalFocusManager.current
-    val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = "Settings",
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.ExtraBold,
+    selectedApp?.let { app ->
+        AppDetailsSheet(
+            app = app,
+            signedIn = accountEmail.isNotEmpty(),
+            acquireLicense = acquireLicense,
+            onAcquireLicenseChange = { acquireLicense = it },
+            downloadingId = downloadingId,
+            downloadTargetId = downloadTargetId,
+            progressDone = progressDone,
+            progressTotal = progressTotal,
+            downloadedId = downloadedId,
+            downloadedPath = downloadedPath,
+            downloadMessage = downloadMessage,
+            onDownload = { download(app) },
+            onSend = { path -> sendIpa(context, path) },
+            onOpenAccount = {
+                selectedApp = null
+                openSettings(1)
+            },
+            onDismiss = { selectedApp = null },
         )
-
-        // Account / login
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ic_account), contentDescription = null)
-                    Text(text = "Account", style = MaterialTheme.typography.titleLarge)
-                }
-
-                if (signedIn) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = (accountName.ifBlank { accountEmail }).take(1).uppercase(),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            if (accountName.isNotBlank()) {
-                                Text(
-                                    text = accountName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            Text(
-                                text = accountEmail,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        enabled = !authBusy,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_logout),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Sign out")
-                    }
-                } else {
-                    Text(
-                        text = "Sign in with your Apple ID. The first sign-in can take several minutes while Apple's signing runtime downloads.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = onEmailChange,
-                        label = { Text("Apple ID (email)") },
-                        singleLine = true,
-                        enabled = !authBusy,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            imeAction = ImeAction.Next,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = onPasswordChange,
-                        label = { Text("Password") },
-                        singleLine = true,
-                        enabled = !authBusy,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(onDone = {
-                            focusManager.clearFocus()
-                            onSignIn()
-                        }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (needs2fa) {
-                        OutlinedTextField(
-                            value = authCode,
-                            onValueChange = onAuthCodeChange,
-                            label = { Text("2FA code") },
-                            singleLine = true,
-                            enabled = !authBusy,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.NumberPassword,
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(onDone = {
-                                focusManager.clearFocus()
-                                onSignIn()
-                            }),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            focusManager.clearFocus()
-                            onSignIn()
-                        },
-                        enabled = !authBusy,
-                    ) {
-                        if (authBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = LocalContentColor.current,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(if (needs2fa) "Verify code" else "Sign in")
-                    }
-                }
-
-                if (authMessage.isNotEmpty()) {
-                    Text(
-                        text = authMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        // Appearance / Material You
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(painterResource(R.drawable.ic_palette), contentDescription = null)
-                Column(
-                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(text = "Wallpaper colors", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = if (dynamicSupported) {
-                            "Use Material You colors from your wallpaper."
-                        } else {
-                            "Needs Android 12 or newer."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = dynamicColor && dynamicSupported,
-                    onCheckedChange = onDynamicColorChange,
-                    enabled = dynamicSupported,
-                )
-            }
-        }
-
-        // About
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ic_info), contentDescription = null)
-                    Text(text = "About", style = MaterialTheme.typography.titleLarge)
-                }
-                Text(
-                    text = "IPA Tool $versionName",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = "Downloads .ipa files from the App Store with ipatool. Use them only with apps you own.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
     }
 }
