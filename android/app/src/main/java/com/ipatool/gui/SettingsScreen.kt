@@ -584,11 +584,11 @@ internal fun AppearanceSettings(
                 AppLogo(size = 52.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(text = "About", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text(text = "IPA Tool $versionName", style = MaterialTheme.typography.bodyMedium)
+                    Text(text = "IPA Store $versionName", style = MaterialTheme.typography.bodyMedium)
                 }
             }
             Text(
-                text = "Downloads .ipa files from the App Store with ipatool. Use them only with apps you own.",
+                text = "Downloads .ipa files from the App Store. Use them only with apps you own.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

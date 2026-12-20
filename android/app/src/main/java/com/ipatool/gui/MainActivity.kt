@@ -121,7 +121,7 @@ data class UpdateInfo(
     val url: String,
 )
 
-internal const val RELEASES_API = "https://api.github.com/repos/skoped/ipatool-android/releases/latest"
+internal const val RELEASES_API = "https://api.github.com/repos/skoped/ipa-store/releases/latest"
 internal const val UPDATE_ASSET = "app-debug.apk"
 
 class MainActivity : ComponentActivity() {
@@ -288,7 +288,7 @@ internal fun fetchLatestRelease(): UpdateInfo {
         connectTimeout = 15000
         readTimeout = 15000
         setRequestProperty("Accept", "application/vnd.github+json")
-        setRequestProperty("User-Agent", "IPA-Tool-Android")
+        setRequestProperty("User-Agent", "IPA-Store-Android")
     }
     try {
         val code = connection.responseCode
@@ -321,7 +321,7 @@ internal fun downloadUpdateApk(url: String, dest: File, onProgress: (Long, Long)
         connectTimeout = 20000
         readTimeout = 30000
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "IPA-Tool-Android")
+        setRequestProperty("User-Agent", "IPA-Store-Android")
     }
     try {
         val code = connection.responseCode
@@ -363,7 +363,7 @@ internal fun installUpdateApk(context: Context, file: File): String? {
                 )
             )
         }
-        return "Allow installs from IPA Tool, then tap Install update again."
+        return "Allow installs from IPA Store, then tap Install update again."
     }
     return runCatching {
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -395,7 +395,7 @@ internal fun AppScreen(
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.4.0"
+        }.getOrNull() ?: "0.5.0"
     }
 
     var page by rememberSaveable { mutableStateOf(prefs.getInt("last_tab", 0).coerceIn(0, 3)) }
@@ -723,7 +723,7 @@ internal fun AppScreen(
                     notifyDownloadFinished(
                         context,
                         "Download finished",
-                        "${next.name} is ready. Tap to open IPA Tool.",
+                        "${next.name} is ready. Tap to open IPA Store.",
                         item,
                     )
                 }
@@ -1463,7 +1463,7 @@ internal fun AppScreen(
                         onSendSelected = { items -> sendLibraryItems(context, items) },
                         onDeleteSelected = { items -> deleteLibraryItems(items) },
                         onExport = { items ->
-                            shareText(context, "IPA Tool library", exportLibraryText(items))
+                            shareText(context, "IPA Store library", exportLibraryText(items))
                         },
                     )
 

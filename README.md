@@ -1,4 +1,4 @@
-# ipatool-android
+# IPA Store
 
 A minimal Android app for [ipatool](https://github.com/majd/ipatool).
 It signs in with your Apple ID, shows App Store recommendations, searches
@@ -12,7 +12,7 @@ used by Apple's SAP signing code) is built as `libunicorn.so` with ARM64
 
 ## Download
 
-Get `app-debug.apk` from the [Releases page](releases/latest).
+Get `app-debug.apk` from the [Releases page](https://github.com/skoped/ipa-store/releases/latest).
 
 The APK supports arm64-v8a only (a 64-bit ARM phone). Install it with:
 
@@ -77,7 +77,7 @@ Open **Settings > Appearance > App updates** and tap **Check for updates**.
 The app reads the latest release from GitHub. When a new version exists,
 tap **Download update**, then **Install update**. The Android installer
 opens and updates the app over the old one. Your Apple ID and settings
-stay. The first time, Android asks you to allow installs from IPA Tool.
+stay. The first time, Android asks you to allow installs from IPA Store.
 
 The APK is signed with a fixed key (`android/ipatool-keystore.b64`, a
 public test key) so each new release installs over the old app.
@@ -126,7 +126,7 @@ public test key) so each new release installs over the old app.
     code now also builds for Android.
 - `scripts/build-android.sh`: builds all parts and the APK.
 - `.github/workflows/build-apk.yml`: builds the APK on each push to `main`
-  and attaches it to the release `v0.3.0`.
+  and attaches it to the release `v0.5.0`.
 
 ## Build steps
 
@@ -169,8 +169,8 @@ IPATOOL_LIVE_CHARTS=1 go test -run TestRecommendationsLive ./...
 - Live chart test (`IPATOOL_LIVE_CHARTS=1`): pass on the host. Browse
   returns 4 shelves, Apps returns 3 shelves, Games returns 3 shelves. Each
   shelf has apps with ID, name, bundle ID, and icon URL.
-- `gradle :app:assembleDebug`: pass. The APK is versionCode 3 / versionName
-  0.3.0, contains `lib/arm64-v8a/libgojni.so` and
+- `gradle :app:assembleDebug`: pass. The APK is versionCode 5 / versionName
+  0.5.0, contains `lib/arm64-v8a/libgojni.so` and
   `lib/arm64-v8a/libunicorn.so`, and has the permissions `INTERNET` and
   `REQUEST_INSTALL_PACKAGES`. The AAR exports `Mobile.recommendations` and
   `AppInfo.getArtistName`.

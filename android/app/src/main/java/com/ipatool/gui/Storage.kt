@@ -434,9 +434,9 @@ internal fun shareText(context: Context, title: String, text: String) {
 }
 
 internal fun exportLibraryText(items: List<LibraryItem>): String {
-    if (items.isEmpty()) return "IPA Tool library is empty."
+    if (items.isEmpty()) return "IPA Store library is empty."
     return buildString {
-        appendLine("IPA Tool library (${items.size} files)")
+        appendLine("IPA Store library (${items.size} files)")
         for (item in items) {
             val version = if (item.version.isBlank()) "" else " v${item.version}"
             appendLine("${item.name}$version")

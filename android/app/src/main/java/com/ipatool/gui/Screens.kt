@@ -4,9 +4,14 @@ package com.ipatool.gui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +66,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -85,7 +91,7 @@ internal fun InitError(error: Throwable, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "IPA Tool",
+            text = "IPA Store",
             style = MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onBackground,
@@ -159,7 +165,7 @@ internal fun AppLogo(size: Dp = 56.dp) {
     ) {
         AsyncImage(
             model = R.mipmap.ic_launcher,
-            contentDescription = "IPA Tool logo",
+            contentDescription = "IPA Store logo",
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize(),
         )
@@ -284,13 +290,17 @@ internal fun BottomBarItem(
         label = "barContent",
     )
     val horizontal by animateDpAsState(
-        targetValue = if (selected) 16.dp else 14.dp,
-        animationSpec = tween(180),
+        targetValue = if (selected) 18.dp else 12.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
         label = "barPadding",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f),
+        label = "barIconScale",
     )
     Surface(
         onClick = onClick,
-        modifier = Modifier.animateContentSize(animationSpec = tween(180)),
         shape = RoundedCornerShape(24.dp),
         color = container,
         contentColor = content,
@@ -303,9 +313,24 @@ internal fun BottomBarItem(
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = label,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    },
             )
-            AnimatedVisibility(visible = selected) {
+            AnimatedVisibility(
+                visible = selected,
+                enter = fadeIn(tween(140)) + expandHorizontally(
+                    animationSpec = tween(220),
+                    expandFrom = Alignment.Start,
+                ),
+                exit = fadeOut(tween(90)) + shrinkHorizontally(
+                    animationSpec = tween(160),
+                    shrinkTowards = Alignment.Start,
+                ),
+            ) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.titleSmall,

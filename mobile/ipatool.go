@@ -606,9 +606,28 @@ func GetLicense(appID int64, bundleID string) error {
 		return errors.New("app was not found on the App Store")
 	}
 
-	err = s.store.Purchase(appstore.PurchaseInput{Account: acc, App: target, Platform: appstore.PlatformIPhone})
-	if errors.Is(err, appstore.ErrLicenseAlreadyExists) {
-		return nil
+	purchase := func(account appstore.Account) error {
+		err := s.store.Purchase(appstore.PurchaseInput{Account: account, App: target, Platform: appstore.PlatformIPhone})
+		if errors.Is(err, appstore.ErrLicenseAlreadyExists) {
+			return nil
+		}
+
+		return err
+	}
+
+	err = purchase(acc)
+	if errors.Is(err, appstore.ErrPasswordTokenExpired) {
+		if acc.Password == "" {
+			return errors.New("Apple ID session expired. Sign out and sign in again.")
+		}
+
+		login, loginErr := s.store.Login(appstore.LoginInput{Email: acc.Email, Password: acc.Password})
+		if loginErr != nil {
+			return loginErr
+		}
+
+		acc = login.Account
+		err = purchase(acc)
 	}
 
 	return err

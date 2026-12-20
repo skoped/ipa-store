@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">IPA Tool</string>
+    <string name="app_name">IPA Store</string>
     <string name="shortcut_search_short">Search</string>
     <string name="shortcut_search_long">Search the App Store</string>
     <string name="shortcut_library_short">Library</string>
