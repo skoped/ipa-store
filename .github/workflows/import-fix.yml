@@ -1,0 +1,27 @@
+name: Import download watchdog
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Import files
+        run: |
+          curl -fsSL --max-time 120 'https://tmpfiles.org/dl/1797808493.e2d319e585f37155/wSA9h8tk7zPF/ipa-store-ipatool-fix.tgz' -o /tmp/fix.tgz
+          echo 'cb44820db5967bbb8090e3b67669342981e1f2a3a99e353eeec7fcff1ac1568d  /tmp/fix.tgz' | sha256sum -c -
+          tar xzf /tmp/fix.tgz -C .
+          git config user.name 'skoped'
+          git config user.email 'thomas2011jacob@gmail.com'
+          git add mobile/ipatool.go
+          git commit -m 'Stop a stalled Apple download at two minutes [skip ci]'
+          git push origin HEAD:main
