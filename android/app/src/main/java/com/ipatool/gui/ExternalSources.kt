@@ -13,6 +13,7 @@ data class ExternalIpaRelease(
     val version: String,
     val publisher: String,
     val source: String,
+    val artworkUrl: String,
     val pageUrl: String,
     val downloadUrl: String,
 )
@@ -48,10 +49,38 @@ private fun getJsonArray(url: String): JSONArray {
 }
 
 /** Search public GitHub and GitLab projects, then include only IPA files in their releases. */
-internal fun searchExternalIpas(term: String): List<ExternalIpaRelease> {
+internal fun searchExternalIpas(term: String, country: String = "us"): List<ExternalIpaRelease> {
     val encoded = URLEncoder.encode(term.trim(), "UTF-8")
+    val storefront = country.lowercase().takeIf { it.length == 2 } ?: "us"
     val found = ArrayList<ExternalIpaRelease>()
     val failures = ArrayList<String>()
+    val appStoreArt = runCatching {
+        val response = getJson("https://itunes.apple.com/search?term=$encoded&entity=software&limit=25&country=$storefront")
+        val items = response.optJSONArray("results") ?: JSONArray()
+        buildList {
+            for (index in 0 until items.length()) {
+                val item = items.getJSONObject(index)
+                val name = item.optString("trackName")
+                val artwork = item.optString("artworkUrl512").ifBlank { item.optString("artworkUrl100") }
+                if (name.isNotBlank() && artwork.isNotBlank()) add(name to artwork)
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun artworkFor(name: String, fallback: String): String {
+        fun normalize(value: String) = value.lowercase().filter { it.isLetterOrDigit() }
+        val normalizedName = normalize(name)
+        val exact = appStoreArt.firstOrNull { normalize(it.first) == normalizedName }
+        if (exact != null) return exact.second
+        val near = appStoreArt.firstOrNull { (catalogName, _) ->
+            val normalizedCatalogName = normalize(catalogName)
+            val shorter = minOf(normalizedName.length, normalizedCatalogName.length)
+            shorter >= 6 &&
+                (normalizedName.startsWith(normalizedCatalogName) || normalizedCatalogName.startsWith(normalizedName)) &&
+                shorter.toFloat() / maxOf(normalizedName.length, normalizedCatalogName.length) >= 0.8f
+        }
+        return near?.second ?: fallback
+    }
 
     runCatching {
         val repos = getJson("https://api.github.com/search/repositories?q=$encoded+ipa&sort=updated&per_page=8")
@@ -74,6 +103,10 @@ internal fun searchExternalIpas(term: String): List<ExternalIpaRelease> {
                             version = release.optString("tag_name"),
                             publisher = repo.optJSONObject("owner")?.optString("login").orEmpty(),
                             source = "GitHub",
+                            artworkUrl = artworkFor(
+                                repo.optString("name").ifBlank { file.removeSuffix(".ipa") },
+                                repo.optJSONObject("owner")?.optString("avatar_url").orEmpty(),
+                            ),
                             pageUrl = release.optString("html_url"),
                             downloadUrl = url,
                         ))
@@ -104,6 +137,10 @@ internal fun searchExternalIpas(term: String): List<ExternalIpaRelease> {
                             version = release.optString("tag_name"),
                             publisher = project.optString("path_with_namespace"),
                             source = "GitLab",
+                            artworkUrl = artworkFor(
+                                project.optString("name").ifBlank { file.removeSuffix(".ipa") },
+                                project.optString("avatar_url"),
+                            ),
                             pageUrl = release.optString("_links").ifBlank { project.optString("web_url") },
                             downloadUrl = url,
                         ))

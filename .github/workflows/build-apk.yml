@@ -70,7 +70,7 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" "$APK" \
               --title "IPA Store $TAG" \
-              --notes "Unified App Store, GitHub, and GitLab IPA discovery with external downloads saved in the shared library and available through the existing iDroid handoff."
+              --notes "Adds App Store, GitHub, and GitLab source filters to unified search and app artwork for external release results, while keeping the existing library and iDroid handoff."
           else
             gh release upload "$TAG" "$APK" --clobber
           fi

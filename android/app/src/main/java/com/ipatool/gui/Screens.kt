@@ -42,6 +42,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -575,6 +576,8 @@ internal fun BrowsePage(
     searchActive: Boolean,
     searchMessage: String,
     searchError: Boolean,
+    sourceFilter: String,
+    onSourceFilterChange: (String) -> Unit,
     onSearch: (String?) -> Unit,
     onClearSearch: () -> Unit,
     onOpenAccount: () -> Unit,
@@ -599,6 +602,8 @@ internal fun BrowsePage(
     val focusManager = LocalFocusManager.current
     val searchFocusRequester = remember { FocusRequester() }
     var searchFocused by remember { mutableStateOf(false) }
+    val visibleStoreResults = if (sourceFilter == "All" || sourceFilter == "App Store") results else emptyList()
+    val visibleExternalResults = externalResults.filter { sourceFilter == "All" || it.source == sourceFilter }
 
     LaunchedEffect(focusSearchTick) {
         if (focusSearchTick > 0) {
@@ -775,6 +780,20 @@ internal fun BrowsePage(
             }
 
             if (searchActive) {
+                item(key = "source-filters") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(listOf("All", "App Store", "GitHub", "GitLab"), key = { it }) { source ->
+                            FilterChip(
+                                selected = sourceFilter == source,
+                                onClick = { onSourceFilterChange(source) },
+                                label = { Text(source) },
+                            )
+                        }
+                    }
+                }
                 if (searchError && searchMessage.isNotEmpty()) {
                     item(key = "search-error") {
                         ErrorCard(
@@ -793,7 +812,7 @@ internal fun BrowsePage(
                         )
                     }
                 }
-                items(results, key = { it.id }) { app ->
+                items(visibleStoreResults, key = { "app-store-${it.id}" }) { app ->
                     AppRowCard(
                         app = app,
                         onClick = { onAppClick(app) },
@@ -822,7 +841,7 @@ internal fun BrowsePage(
                         )
                     }
                 }
-                items(externalResults, key = { "external-${it.downloadUrl}" }) { release ->
+                items(visibleExternalResults, key = { "external-${it.downloadUrl}" }) { release ->
                     ExternalReleaseCard(
                         release = release,
                         downloading = externalDownloading == release.downloadUrl,
@@ -838,6 +857,21 @@ internal fun BrowsePage(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (externalStatusError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (!externalLoading && externalError.isBlank() && visibleStoreResults.isEmpty() && visibleExternalResults.isEmpty() && !searchError) {
+                    item(key = "source-empty") {
+                        Text(
+                            text = when (sourceFilter) {
+                                "App Store" -> "No App Store apps found."
+                                "GitHub" -> "No GitHub IPA releases found."
+                                "GitLab" -> "No GitLab IPA releases found."
+                                else -> "No apps or public IPA releases found."
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -868,6 +902,18 @@ private fun ExternalReleaseCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            AppIcon(
+                app = AppItem(
+                    id = 0L,
+                    bundleId = "",
+                    name = release.name,
+                    artistName = release.publisher,
+                    version = release.version,
+                    price = 0.0,
+                    artworkUrl = release.artworkUrl,
+                ),
+                size = 60.dp,
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(release.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -878,11 +924,15 @@ private fun ExternalReleaseCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            FilledTonalButton(onClick = onDownload, enabled = enabled) {
+            FilledTonalButton(
+                onClick = onDownload,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            ) {
                 if (downloading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 else Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (downloading) "Downloading" else "Download IPA")
+                Spacer(Modifier.width(4.dp))
+                Text(if (downloading) "Downloading" else "Download")
             }
         }
     }

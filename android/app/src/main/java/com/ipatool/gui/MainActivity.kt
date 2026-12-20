@@ -402,6 +402,7 @@ internal fun AppScreen(
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var settingsTab by rememberSaveable { mutableStateOf(0) }
     var query by rememberSaveable { mutableStateOf(prefs.getString("last_query", "") ?: "") }
+    var sourceFilter by rememberSaveable { mutableStateOf("All") }
     var libraryQuery by rememberSaveable { mutableStateOf("") }
     var focusSearchTick by remember { mutableIntStateOf(0) }
 
@@ -833,6 +834,7 @@ internal fun AppScreen(
         val term = (termOverride ?: query).trim()
         if (term.isEmpty() || searching) return
         query = term
+        sourceFilter = "All"
         searching = true
         searchActive = true
         searchError = false
@@ -847,7 +849,7 @@ internal fun AppScreen(
                 withContext(Dispatchers.IO) { Mobile.search(term, 15) }
             } else null
             val externalResult = runCatching {
-                withContext(Dispatchers.IO) { searchExternalIpas(term) }
+                withContext(Dispatchers.IO) { searchExternalIpas(term, resolvedCountry()) }
             }
             appleResult?.onSuccess { json ->
                 val array = JSONArray(json)
@@ -1511,12 +1513,15 @@ internal fun AppScreen(
                                 externalResults.clear()
                                 externalError = ""
                                 externalStatus = ""
+                                sourceFilter = "All"
                             }
                         },
                         searching = searching,
                         searchActive = searchActive,
                         searchMessage = searchMessage,
                         searchError = searchError,
+                        sourceFilter = sourceFilter,
+                        onSourceFilterChange = { sourceFilter = it },
                         onSearch = { term -> search(term) },
                         onClearSearch = { clearSearch() },
                         onOpenAccount = { openSettings(1) },
