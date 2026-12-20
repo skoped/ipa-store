@@ -25,7 +25,7 @@ jobs:
           tar xzf /tmp/ui-src.tgz -C android/app/src/main/java/com/ipatool/gui/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add android/app/src/main/java/com/ipatool/gui/Screens.kt android/app/src/main/java/com/ipatool/gui/MainActivity.kt
+          git add -f android/app/src/main/java/com/ipatool/gui/Screens.kt android/app/src/main/java/com/ipatool/gui/MainActivity.kt
           git commit -m "Add tab animations, responsive layout, and the full app integration"
           git pull --rebase origin main
           git push origin HEAD:main
