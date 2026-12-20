@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cookiejar "github.com/juju/persistent-cookiejar"
@@ -620,6 +621,8 @@ func download(appID int64, bundleID, externalVersionID, outputDir string, acquir
 	defer stopProgress()
 
 	ctx, cancel := context.WithCancel(context.Background())
+	var stalled atomic.Bool
+	go watchDownloadStall(ctx, cancel, bar, &stalled)
 	downloadMu.Lock()
 	cancelDownload = cancel
 	downloadMu.Unlock()
@@ -684,6 +687,9 @@ func download(appID int64, bundleID, externalVersionID, outputDir string, acquir
 	}
 
 	if err != nil {
+		if stalled.Load() {
+			return "", errors.New("Apple stopped responding for 2 minutes. Check your network or VPN, then try again.")
+		}
 		if ctx.Err() != nil {
 			return "", errors.New("download canceled")
 		}
@@ -707,6 +713,36 @@ func download(appID int64, bundleID, externalVersionID, outputDir string, acquir
 	}
 
 	return out.DestinationPath, nil
+}
+
+// watchDownloadStall cancels a request that makes no progress for two minutes.
+// This covers a license or package request that connects but never answers, so
+// the UI cannot sit at zero bytes forever.
+func watchDownloadStall(ctx context.Context, cancel context.CancelFunc, bar *progressbar.ProgressBar, stalled *atomic.Bool) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+
+	last := int64(-1)
+	stalls := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			current := int64(bar.State().CurrentBytes)
+			if current != last {
+				last = current
+				stalls = 0
+				continue
+			}
+			stalls++
+			if stalls >= 12 {
+				stalled.Store(true)
+				cancel()
+				return
+			}
+		}
+	}
 }
 
 // reportProgress polls the download bar and forwards values to the listener.
