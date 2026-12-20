@@ -60,13 +60,13 @@ jobs:
           TAG="${{ github.ref_name }}"
           case "$TAG" in
             v*) ;;
-            *) TAG=v0.5.0 ;;
+            *) TAG=v0.5.1 ;;
           esac
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" "$APK" \
               --title "IPA Store $TAG" \
-              --notes "v0.5.0: renamed to IPA Store, moved update checks to skoped/ipa-store, retries free-license purchase after an expired password token, smoother bottom tab animations, and smaller launcher artwork that fits every icon mask."
+              --notes "v0.5.1: faster DNS and Apple connections, real timeouts and cancel, parallel downloads with partial-file restart, clear step and error text, an open source developer-build shelf, and three settings tabs with App Store off by default."
           else
             gh release upload "$TAG" "$APK" --clobber
           fi
