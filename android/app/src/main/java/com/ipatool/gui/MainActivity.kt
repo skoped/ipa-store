@@ -838,7 +838,7 @@ internal fun AppScreen(
                 lastFinished = item
                 lastDownloadAppId = next.id
                 downloadStage = ""
-                val autoSent = prefs.getBoolean("auto_send_idroid", false) && isIdroidInstalled(context)
+                val autoSent = prefs.getBoolean("auto_send_idroid", false)
                 if (autoSent) {
                     sendLibraryItem(context, item)
                     markSent(item)
@@ -1732,7 +1732,7 @@ internal fun AppScreen(
 
                     4 -> OpenSourcePage(
                         wideScreen = wideScreen,
-                        recentApps = recentApps.toList(),
+                        recentApps = if (appStoreEnabled) recentApps.toList() else emptyList(),
                         idroidItems = library.filter { item ->
                             sentNames.any { it.equals(item.name, ignoreCase = true) }
                         },
