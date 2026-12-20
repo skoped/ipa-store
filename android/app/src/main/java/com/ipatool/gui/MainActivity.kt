@@ -22,6 +22,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -93,6 +94,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -149,6 +151,9 @@ class MainActivity : ComponentActivity() {
             val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
             var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "system") ?: "system") }
             var dynamicColor by remember { mutableStateOf(prefs.getBoolean("dynamic_color", true)) }
+            var appStoreEnabled by remember { mutableStateOf(prefs.getBoolean("app_store_enabled", false)) }
+            var autoSendEnabled by remember { mutableStateOf(prefs.getBoolean("auto_send_idroid", false)) }
+            var wifiOnlyDownloads by remember { mutableStateOf(prefs.getBoolean("wifi_only_downloads", false)) }
 
             IpaToolTheme(themeMode = themeMode, dynamicColor = dynamicColor) {
                 AppScreen(
@@ -163,6 +168,21 @@ class MainActivity : ComponentActivity() {
                     onDynamicColorChange = { enabled ->
                         dynamicColor = enabled
                         prefs.edit().putBoolean("dynamic_color", enabled).apply()
+                    },
+                    appStoreEnabled = appStoreEnabled,
+                    onAppStoreEnabledChange = { enabled ->
+                        appStoreEnabled = enabled
+                        prefs.edit().putBoolean("app_store_enabled", enabled).apply()
+                    },
+                    autoSendEnabled = autoSendEnabled,
+                    onAutoSendEnabledChange = { enabled ->
+                        autoSendEnabled = enabled
+                        prefs.edit().putBoolean("auto_send_idroid", enabled).apply()
+                    },
+                    wifiOnlyDownloads = wifiOnlyDownloads,
+                    onWifiOnlyDownloadsChange = { enabled ->
+                        wifiOnlyDownloads = enabled
+                        prefs.edit().putBoolean("wifi_only_downloads", enabled).apply()
                     },
                     pendingShortcut = shortcutAction.value,
                     onShortcutHandled = { shortcutAction.value = null },
@@ -267,6 +287,19 @@ internal fun parseShelves(json: String): List<Shelf> {
         }
     }
     return shelves
+}
+
+internal fun friendlyAppleError(raw: String): String {
+    val lower = raw.lowercase()
+    val network = lower.contains("i/o timeout") || lower.contains("no such host") ||
+        lower.contains("connection refused") || lower.contains("network is unreachable") ||
+        lower.contains("connect:") || lower.contains("tls handshake") ||
+        lower.contains("server misbehaving") || lower.contains("context deadline")
+    return if (network) {
+        "Cannot reach Apple's servers. Check your network or VPN.\n$raw"
+    } else {
+        raw
+    }
 }
 
 internal fun isNewerVersion(candidate: String, current: String): Boolean {
@@ -384,6 +417,12 @@ internal fun AppScreen(
     onThemeModeChange: (String) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
+    appStoreEnabled: Boolean,
+    onAppStoreEnabledChange: (Boolean) -> Unit,
+    autoSendEnabled: Boolean,
+    onAutoSendEnabledChange: (Boolean) -> Unit,
+    wifiOnlyDownloads: Boolean,
+    onWifiOnlyDownloadsChange: (Boolean) -> Unit,
     pendingShortcut: String?,
     onShortcutHandled: () -> Unit,
 ) {
@@ -395,10 +434,12 @@ internal fun AppScreen(
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.5.0"
+        }.getOrNull() ?: "0.5.1"
     }
 
-    var page by rememberSaveable { mutableStateOf(prefs.getInt("last_tab", 0).coerceIn(0, 3)) }
+    var page by rememberSaveable {
+        mutableStateOf(if (appStoreEnabled) prefs.getInt("last_tab", 0).coerceIn(0, 4) else 4)
+    }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var settingsTab by rememberSaveable { mutableStateOf(0) }
     var query by rememberSaveable { mutableStateOf(prefs.getString("last_query", "") ?: "") }
@@ -456,6 +497,7 @@ internal fun AppScreen(
     var progressDone by remember { mutableLongStateOf(0L) }
     var progressTotal by remember { mutableLongStateOf(-1L) }
     var downloadMessage by remember { mutableStateOf("") }
+    var downloadStage by remember { mutableStateOf("") }
     var downloadError by remember { mutableStateOf(false) }
     var lastDownloadAppId by remember { mutableLongStateOf(-1L) }
     var lastFinished by remember { mutableStateOf<LibraryItem?>(null) }
@@ -611,6 +653,7 @@ internal fun AppScreen(
     }
 
     fun loadRecommendations(target: Int) {
+        if (!appStoreEnabled || target !in 0..2) return
         if (pageLoading[target] == true) return
         pageLoading[target] = true
         val key = when (target) {
@@ -622,7 +665,9 @@ internal fun AppScreen(
         val country = chartCountry
         scope.launch {
             val result = runCatching {
-                withContext(Dispatchers.IO) { Mobile.recommendationsFor(key, country, seeds) }
+                withTimeout(45_000) {
+                    withContext(Dispatchers.IO) { Mobile.recommendationsFor(key, country, seeds) }
+                }
             }
             result.onSuccess { json ->
                 val parsed = runCatching { parseShelves(json) }.getOrDefault(emptyList())
@@ -656,15 +701,25 @@ internal fun AppScreen(
         lastDownloadAppId = next.id
         progressDone = 0L
         progressTotal = -1L
-        downloadMessage = "Starting download of ${next.name}..."
+        downloadStage = "Contacting Apple…"
+        downloadMessage = downloadStage
         downloadError = false
 
         scope.launch {
+            delay(1800)
+            if (currentDownload?.id == next.id && progressDone == 0L && downloadStage == "Contacting Apple…") {
+                downloadStage = "Checking license…"
+                downloadMessage = downloadStage
+            }
             val listener = Progress { done, total ->
                 mainHandler.post {
                     if (currentDownload?.id == next.id) {
                         progressDone = done
                         progressTotal = total
+                        if (done > 0 && downloadStage != "Downloading…") {
+                            downloadStage = "Downloading…"
+                            downloadMessage = downloadStage
+                        }
                     }
                 }
             }
@@ -707,6 +762,10 @@ internal fun AppScreen(
                 saveLibrary(prefs, library)
                 lastFinished = item
                 lastDownloadAppId = next.id
+                downloadStage = ""
+                if (prefs.getBoolean("auto_send_idroid", false) && isIdroidInstalled(context)) {
+                    sendLibraryItem(context, item)
+                }
                 if (saveError != null) {
                     downloadMessage = saveError
                     downloadError = true
@@ -732,7 +791,8 @@ internal fun AppScreen(
                 lastDownloadAppId = next.id
                 val raw = error.message ?: "Download failed."
                 val canceled = raw.contains("cancel", ignoreCase = true)
-                downloadMessage = if (canceled) "Download canceled." else raw
+                downloadStage = ""
+                downloadMessage = if (canceled) "Download canceled." else friendlyAppleError(raw)
                 downloadError = !canceled
             }
             currentDownload = null
@@ -741,8 +801,16 @@ internal fun AppScreen(
     }
 
     fun enqueueDownload(app: AppItem) {
+        if (!appStoreEnabled) {
+            Toast.makeText(context, "Turn on App Store in Settings first.", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (accountEmail.isEmpty()) {
             Toast.makeText(context, "Sign in first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (wifiOnlyDownloads && !isOnWifi(context)) {
+            Toast.makeText(context, "Wi-Fi only downloads are on. Connect to Wi-Fi first.", Toast.LENGTH_LONG).show()
             return
         }
         if (currentDownload?.id == app.id || downloadQueue.any { it.id == app.id }) return
@@ -812,12 +880,15 @@ internal fun AppScreen(
         licenseResults[key] = "" to false
         scope.launch {
             val result = runCatching {
-                withContext(Dispatchers.IO) { Mobile.getLicense(app.id, app.bundleId) }
+                withTimeout(60_000) {
+                    withContext(Dispatchers.IO) { Mobile.getLicense(app.id, app.bundleId) }
+                }
             }
             result.onSuccess {
                 licenseResults[key] = "License added. You can download this app now." to false
             }.onFailure {
-                licenseResults[key] = (it.message ?: "Could not get a free license.") to true
+                val raw = it.message ?: "Could not get a free license."
+                licenseResults[key] = (if (raw.contains("timed out", ignoreCase = true)) "Apple did not answer in time. Try again." else friendlyAppleError(raw)) to true
             }
             licenseBusy[key] = false
         }
@@ -825,6 +896,10 @@ internal fun AppScreen(
 
     fun search(termOverride: String? = null) {
         val term = (termOverride ?: query).trim()
+        if (!appStoreEnabled) {
+            Toast.makeText(context, "Turn on App Store in Settings to search.", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (term.isEmpty() || searching) return
         if (accountEmail.isEmpty()) {
             Toast.makeText(context, "Sign in first to search the App Store.", Toast.LENGTH_SHORT).show()
@@ -838,7 +913,9 @@ internal fun AppScreen(
         recordSearch(term)
         scope.launch {
             val result = runCatching {
-                withContext(Dispatchers.IO) { Mobile.search(term, 15) }
+                withTimeout(45_000) {
+                    withContext(Dispatchers.IO) { Mobile.search(term, 15) }
+                }
             }
             result.onSuccess { json ->
                 val array = JSONArray(json)
@@ -850,7 +927,7 @@ internal fun AppScreen(
                 searchError = false
             }.onFailure {
                 results.clear()
-                searchMessage = it.message ?: "Search failed."
+                searchMessage = friendlyAppleError(it.message ?: "Search failed.")
                 searchError = true
             }
             searching = false
@@ -1203,6 +1280,10 @@ internal fun AppScreen(
     }
 
     // Load the saved library and scan the default download folder once.
+    LaunchedEffect(appStoreEnabled) {
+        if (!appStoreEnabled && page in 0..2) page = 4
+    }
+
     LaunchedEffect(Unit) {
         if (initError == null) {
             val scanned = scanDefaultDownloads(context, outputDir, library)
@@ -1210,15 +1291,17 @@ internal fun AppScreen(
                 library = library + scanned
                 saveLibrary(prefs, library)
             }
-            refreshAccount()
-            refreshLatestVersions()
+            if (appStoreEnabled) {
+                refreshAccount()
+                refreshLatestVersions()
+            }
             checkForUpdates(silent = true)
-            if (autoUpdateEnabled) runAutoUpdate(manual = false)
+            if (appStoreEnabled && autoUpdateEnabled) runAutoUpdate(manual = false)
         }
     }
 
-    LaunchedEffect(chartCountry, appCountry) {
-        if (initError == null) {
+    LaunchedEffect(chartCountry, appCountry, appStoreEnabled) {
+        if (initError == null && appStoreEnabled) {
             for (target in 0..2) {
                 val raw = prefs.getString(cacheKey(target), null)
                 if (!raw.isNullOrBlank()) {
@@ -1235,7 +1318,7 @@ internal fun AppScreen(
     LaunchedEffect(pendingShortcut) {
         when (pendingShortcut) {
             "search" -> {
-                page = 0
+                page = if (appStoreEnabled) 0 else 4
                 showSettings = false
                 selectedApp = null
                 focusSearchTick++
@@ -1251,9 +1334,9 @@ internal fun AppScreen(
         }
     }
 
-    LaunchedEffect(page, showSettings, selectedApp) {
-        if (initError == null && selectedApp == null && !showSettings &&
-            shelvesByPage[page] == null && pageErrors[page] == null && pageLoading[page] != true
+    LaunchedEffect(page, showSettings, selectedApp, appStoreEnabled) {
+        if (initError == null && appStoreEnabled && selectedApp == null && !showSettings &&
+            page in 0..2 && shelvesByPage[page] == null && pageErrors[page] == null && pageLoading[page] != true
         ) {
             loadRecommendations(page)
         }
@@ -1281,6 +1364,34 @@ internal fun AppScreen(
         when {
             selectedApp != null -> selectedApp = null
             showSettings -> showSettings = false
+        }
+    }
+
+    fun saveOpenSource(app: OpenSourceApp, file: File, tag: String) {
+        scope.launch {
+            val item = withContext(Dispatchers.IO) {
+                val version = tag.trimStart('v', 'V')
+                val named = AppItem(0L, "", app.name, app.developer, version, 0.0, "https://github.com/${app.repo.substringBefore('/')}.png?size=120")
+                val outcome = saveIpaToChosenFolder(context, prefs, file, ipaFileName(named))
+                val size = runCatching { File(outcome.location).length() }.getOrDefault(file.length())
+                LibraryItem(
+                    id = 0L,
+                    bundleId = "",
+                    name = app.name,
+                    artistName = app.developer,
+                    version = version,
+                    artworkUrl = named.artworkUrl,
+                    location = outcome.location,
+                    isUri = outcome.isUri,
+                    sizeBytes = size,
+                    downloadedAt = System.currentTimeMillis(),
+                    pinned = false,
+                )
+            }
+            library = library.filterNot { it.name.equals(item.name, ignoreCase = true) } + item
+            saveLibrary(prefs, library)
+            lastFinished = item
+            notifyDownloadFinished(context, "Open source download finished", "${app.name} is ready. Send it to iDroid.", item)
         }
     }
 
@@ -1325,7 +1436,7 @@ internal fun AppScreen(
                 onPinToggle = { savedForSelected?.let { togglePin(it) } },
                 onOpenAccount = {
                     selectedApp = null
-                    openSettings(1)
+                    openSettings(2)
                 },
             )
         }
@@ -1338,6 +1449,12 @@ internal fun AppScreen(
             onThemeModeChange = onThemeModeChange,
             dynamicColor = dynamicColor,
             onDynamicColorChange = onDynamicColorChange,
+            appStoreEnabled = appStoreEnabled,
+            onAppStoreEnabledChange = onAppStoreEnabledChange,
+            autoSendEnabled = autoSendEnabled,
+            onAutoSendEnabledChange = onAutoSendEnabledChange,
+            wifiOnlyDownloads = wifiOnlyDownloads,
+            onWifiOnlyDownloadsChange = onWifiOnlyDownloadsChange,
             saveFolder = saveFolder,
             folderError = folderError,
             onChooseFolder = { uri -> chooseFolder(uri) },
@@ -1406,11 +1523,11 @@ internal fun AppScreen(
                 },
                 transitionSpec = {
                     if (targetState > initialState) {
-                        (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 10 }) togetherWith
-                            (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 10 })
+                        (fadeIn(spring(dampingRatio = 0.9f, stiffness = 700f)) + slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 700f)) { it / 12 }) togetherWith
+                            (fadeOut(spring(dampingRatio = 0.9f, stiffness = 800f)) + slideOutHorizontally(spring(dampingRatio = 0.9f, stiffness = 800f)) { -it / 12 })
                     } else {
-                        (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { -it / 10 }) togetherWith
-                            (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { it / 10 })
+                        (fadeIn(spring(dampingRatio = 0.9f, stiffness = 700f)) + slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 700f)) { -it / 12 }) togetherWith
+                            (fadeOut(spring(dampingRatio = 0.9f, stiffness = 800f)) + slideOutHorizontally(spring(dampingRatio = 0.9f, stiffness = 800f)) { it / 12 })
                     }
                 },
                 label = "mainPages",
@@ -1434,7 +1551,7 @@ internal fun AppScreen(
                         searchError = searchError,
                         onSearch = { term -> search(term) },
                         onClearSearch = { clearSearch() },
-                        onOpenAccount = { openSettings(1) },
+                        onOpenAccount = { openSettings(2) },
                         shelves = shelvesByPage[0],
                         loading = pageLoading[0] == true,
                         error = pageErrors[0],
@@ -1467,6 +1584,11 @@ internal fun AppScreen(
                         },
                     )
 
+                    4 -> OpenSourcePage(
+                        wideScreen = wideScreen,
+                        onDownloaded = { app, file, tag -> saveOpenSource(app, file, tag) },
+                    )
+
                     else -> ChartsPage(
                         title = if (currentPage == 1) "Apps" else "Games",
                         subtitle = if (currentPage == 1) {
@@ -1490,6 +1612,7 @@ internal fun AppScreen(
             if (wideScreen) {
                 SideNavBar(
                     page = page,
+                    appStoreEnabled = appStoreEnabled,
                     onPageChange = { changePage(it) },
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -1534,12 +1657,14 @@ internal fun AppScreen(
                         queuedCount = downloadQueue.size,
                         done = progressDone,
                         total = progressTotal,
+                        stage = downloadStage,
                         onCancel = { cancelActiveDownload() },
                     )
                 }
                 if (!wideScreen) {
                     FloatingBottomBar(
                         page = page,
+                        appStoreEnabled = appStoreEnabled,
                         onPageChange = { changePage(it) },
                     )
                 }
@@ -1554,6 +1679,7 @@ private fun QueueBanner(
     queuedCount: Int,
     done: Long,
     total: Long,
+    stage: String,
     onCancel: () -> Unit,
 ) {
     Card(
@@ -1581,6 +1707,8 @@ private fun QueueBanner(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val detail = buildString {
+                        if (stage.isNotBlank()) append(stage)
+                        if (stage.isNotBlank() && (total > 0 || done > 0)) append(" · ")
                         if (total > 0) {
                             append("${formatBytes(done)} / ${formatBytes(total)}")
                         } else if (done > 0) {

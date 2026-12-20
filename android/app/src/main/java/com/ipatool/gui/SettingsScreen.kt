@@ -38,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -55,7 +56,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -67,6 +70,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ipatool.gui.mobile.Mobile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 internal val CHART_COUNTRIES = listOf(
     "us" to "United States",
@@ -105,6 +113,12 @@ internal fun SettingsScreen(
     onThemeModeChange: (String) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
+    appStoreEnabled: Boolean,
+    onAppStoreEnabledChange: (Boolean) -> Unit,
+    autoSendEnabled: Boolean,
+    onAutoSendEnabledChange: (Boolean) -> Unit,
+    wifiOnlyDownloads: Boolean,
+    onWifiOnlyDownloadsChange: (Boolean) -> Unit,
     saveFolder: SaveFolder,
     folderError: String,
     onChooseFolder: (Uri) -> Unit,
@@ -181,38 +195,23 @@ internal fun SettingsScreen(
             }
 
             PrimaryTabRow(
-                selectedTabIndex = tab,
+                selectedTabIndex = tab.coerceIn(0, 2),
                 modifier = Modifier.padding(top = 8.dp),
             ) {
-                Tab(
-                    selected = tab == 0,
-                    onClick = { onTabChange(0) },
-                    text = {
-                        Text(
-                            text = "Appearance",
-                            fontWeight = if (tab == 0) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    },
-                )
-                Tab(
-                    selected = tab == 1,
-                    onClick = { onTabChange(1) },
-                    text = {
-                        Text(
-                            text = "Account",
-                            fontWeight = if (tab == 1) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    },
-                )
+                Tab(selected = tab == 0, onClick = { onTabChange(0) }, text = { Text("General", fontWeight = if (tab == 0) FontWeight.Bold else FontWeight.Normal) })
+                Tab(selected = tab == 1, onClick = { onTabChange(1) }, text = { Text("Appearance", fontWeight = if (tab == 1) FontWeight.Bold else FontWeight.Normal) })
+                Tab(selected = tab == 2, onClick = { onTabChange(2) }, text = { Text("Account", fontWeight = if (tab == 2) FontWeight.Bold else FontWeight.Normal) })
             }
 
-            if (tab == 0) {
-                AppearanceSettings(
+            when (tab) {
+                0 -> GeneralSettings(
                     modifier = Modifier.weight(1f),
-                    themeMode = themeMode,
-                    onThemeModeChange = onThemeModeChange,
-                    dynamicColor = dynamicColor,
-                    onDynamicColorChange = onDynamicColorChange,
+                    appStoreEnabled = appStoreEnabled,
+                    onAppStoreEnabledChange = onAppStoreEnabledChange,
+                    autoSendEnabled = autoSendEnabled,
+                    onAutoSendEnabledChange = onAutoSendEnabledChange,
+                    wifiOnlyDownloads = wifiOnlyDownloads,
+                    onWifiOnlyDownloadsChange = onWifiOnlyDownloadsChange,
                     saveFolder = saveFolder,
                     folderError = folderError,
                     onChooseFolder = onChooseFolder,
@@ -232,38 +231,251 @@ internal fun SettingsScreen(
                     onDownloadUpdate = onDownloadUpdate,
                     onInstallUpdate = onInstallUpdate,
                 )
-            } else {
-                AccountSettings(
+
+                1 -> VisualSettings(
                     modifier = Modifier.weight(1f),
-                    signedIn = signedIn,
-                    accountName = accountName,
-                    accountEmail = accountEmail,
-                    accounts = accounts,
-                    onSwitchAccount = onSwitchAccount,
-                    onRemoveAccount = onRemoveAccount,
-                    showAddAccount = showAddAccount,
-                    onShowAddAccountChange = onShowAddAccountChange,
-                    email = email,
-                    onEmailChange = onEmailChange,
-                    password = password,
-                    onPasswordChange = onPasswordChange,
-                    authCode = authCode,
-                    onAuthCodeChange = onAuthCodeChange,
-                    needs2fa = needs2fa,
-                    authBusy = authBusy,
-                    authMessage = authMessage,
-                    authError = authError,
-                    onSignIn = onSignIn,
-                    onSignOut = onSignOut,
-                    autoUpdateEnabled = autoUpdateEnabled,
-                    onAutoUpdateEnabledChange = onAutoUpdateEnabledChange,
-                    autoUpdateAllowMobile = autoUpdateAllowMobile,
-                    onAutoUpdateAllowMobileChange = onAutoUpdateAllowMobileChange,
-                    autoUpdateChecking = autoUpdateChecking,
-                    autoUpdateLastCheck = autoUpdateLastCheck,
-                    autoUpdateStatus = autoUpdateStatus,
-                    onAutoUpdateNow = onAutoUpdateNow,
+                    themeMode = themeMode,
+                    onThemeModeChange = onThemeModeChange,
+                    dynamicColor = dynamicColor,
+                    onDynamicColorChange = onDynamicColorChange,
                 )
+
+                else -> if (!appStoreEnabled) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("App Store is off", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Turn on App Store in General to add an Apple ID, search, download .ipa files and use licenses.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    AccountSettings(
+                        modifier = Modifier.weight(1f),
+                        signedIn = signedIn,
+                        accountName = accountName,
+                        accountEmail = accountEmail,
+                        accounts = accounts,
+                        onSwitchAccount = onSwitchAccount,
+                        onRemoveAccount = onRemoveAccount,
+                        showAddAccount = showAddAccount,
+                        onShowAddAccountChange = onShowAddAccountChange,
+                        email = email,
+                        onEmailChange = onEmailChange,
+                        password = password,
+                        onPasswordChange = onPasswordChange,
+                        authCode = authCode,
+                        onAuthCodeChange = onAuthCodeChange,
+                        needs2fa = needs2fa,
+                        authBusy = authBusy,
+                        authMessage = authMessage,
+                        authError = authError,
+                        onSignIn = onSignIn,
+                        onSignOut = onSignOut,
+                        autoUpdateEnabled = autoUpdateEnabled,
+                        onAutoUpdateEnabledChange = onAutoUpdateEnabledChange,
+                        autoUpdateAllowMobile = autoUpdateAllowMobile,
+                        onAutoUpdateAllowMobileChange = onAutoUpdateAllowMobileChange,
+                        autoUpdateChecking = autoUpdateChecking,
+                        autoUpdateLastCheck = autoUpdateLastCheck,
+                        autoUpdateStatus = autoUpdateStatus,
+                        onAutoUpdateNow = onAutoUpdateNow,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GeneralSettings(
+    modifier: Modifier,
+    appStoreEnabled: Boolean,
+    onAppStoreEnabledChange: (Boolean) -> Unit,
+    autoSendEnabled: Boolean,
+    onAutoSendEnabledChange: (Boolean) -> Unit,
+    wifiOnlyDownloads: Boolean,
+    onWifiOnlyDownloadsChange: (Boolean) -> Unit,
+    saveFolder: SaveFolder,
+    folderError: String,
+    onChooseFolder: (Uri) -> Unit,
+    onUseDefaultFolder: () -> Unit,
+    chartCountry: String,
+    appCountry: String,
+    onChartCountryChange: (String) -> Unit,
+    versionName: String,
+    updateAvailable: UpdateInfo?,
+    updateChecking: Boolean,
+    updateDownloading: Boolean,
+    updateProgressDone: Long,
+    updateProgressTotal: Long,
+    updateReady: Boolean,
+    updateMessage: String,
+    onCheckUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) onChooseFolder(uri)
+    }
+    var countryMenu by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var checkResult by remember { mutableStateOf("") }
+    var checkError by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("APP STORE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("App Store", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Off by default. When off, no Apple charts, search, sign-in or license calls run.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = appStoreEnabled, onCheckedChange = onAppStoreEnabledChange)
+            }
+            Text(
+                "App Store .ipa files are encrypted. iDroid only installs unencrypted builds from developers.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Text("DOWNLOADS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_folder, "Save folder")
+            Text(saveFolder.name, style = MaterialTheme.typography.bodyMedium)
+            if (!saveFolder.isDefault) {
+                Text(saveFolder.uri, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (folderError.isNotBlank()) {
+                Text(folderError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { folderPicker.launch(null) }) { Text("Choose folder") }
+                if (!saveFolder.isDefault) OutlinedButton(onClick = onUseDefaultFolder) { Text("Use app storage") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Wi-Fi only downloads", style = MaterialTheme.typography.bodyMedium)
+                    Text("Do not start new .ipa downloads on mobile data.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = wifiOnlyDownloads, onCheckedChange = onWifiOnlyDownloadsChange)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto-send to iDroid", style = MaterialTheme.typography.bodyMedium)
+                    Text("Send a finished .ipa to iDroid when it is installed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = autoSendEnabled, onCheckedChange = onAutoSendEnabledChange)
+            }
+        }
+
+        Text("CHARTS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_browse, "Chart country")
+            OutlinedButton(onClick = { countryMenu = true }) { Text(countryName(chartCountry)) }
+            DropdownMenu(expanded = countryMenu, onDismissRequest = { countryMenu = false }) {
+                DropdownMenuItem(text = { Text("Automatic (${appCountry.uppercase()})") }, onClick = { countryMenu = false; onChartCountryChange("") })
+                for ((code, name) in CHART_COUNTRIES) {
+                    DropdownMenuItem(text = { Text(name) }, onClick = { countryMenu = false; onChartCountryChange(code) })
+                }
+            }
+        }
+
+        Text("ABOUT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_info, "IPA Store $versionName")
+            FilledTonalButton(
+                enabled = !checking,
+                onClick = {
+                    checking = true
+                    checkError = false
+                    checkResult = ""
+                    scope.launch {
+                        val result = runCatching { withContext(Dispatchers.IO) { Mobile.checkAppleHosts() } }
+                        result.onSuccess { json ->
+                            val lines = ArrayList<String>()
+                            val array = JSONArray(json)
+                            for (i in 0 until array.length()) {
+                                val item = array.getJSONObject(i)
+                                val ok = item.optBoolean("ok")
+                                lines.add("${if (ok) "OK" else "FAIL"}  ${item.optString("host")}  ${item.optLong("millis")} ms${if (ok) "" else "  ${item.optString("error")}"}")
+                            }
+                            checkResult = lines.joinToString("\n")
+                        }.onFailure {
+                            checkError = true
+                            checkResult = it.message ?: "Connection check failed."
+                        }
+                        checking = false
+                    }
+                },
+            ) {
+                if (checking) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Connection check")
+            }
+            if (checkResult.isNotBlank()) {
+                Text(checkResult, style = MaterialTheme.typography.bodySmall, color = if (checkError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                CopyButton(text = checkResult, label = "Copy result")
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            Text("Updates", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedButton(onClick = onCheckUpdate, enabled = !updateChecking) {
+                Text(if (updateChecking) "Checking..." else "Check for updates")
+            }
+            if (updateMessage.isNotBlank()) Text(updateMessage, style = MaterialTheme.typography.bodySmall)
+            if (updateAvailable != null && !updateDownloading && !updateReady) {
+                FilledTonalButton(onClick = onDownloadUpdate) { Text("Download ${updateAvailable.tag}") }
+            }
+            if (updateDownloading) {
+                val fraction = if (updateProgressTotal > 0) (updateProgressDone.toFloat() / updateProgressTotal).coerceIn(0f, 1f) else 0f
+                LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            }
+            if (updateReady) Button(onClick = onInstallUpdate) { Text("Install update") }
+        }
+    }
+}
+
+@Composable
+internal fun VisualSettings(
+    modifier: Modifier,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
+    dynamicColor: Boolean,
+    onDynamicColorChange: (Boolean) -> Unit,
+) {
+    val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    Column(
+        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("APPEARANCE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsCard {
+            SettingsTitle(R.drawable.ic_palette, "Theme")
+            Text("System follows your phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((value, label) in listOf("system" to "System", "light" to "Light", "dark" to "Dark")) {
+                    FilterChip(selected = themeMode == value, onClick = { onThemeModeChange(value) }, label = { Text(label) })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Wallpaper colors", style = MaterialTheme.typography.bodyMedium)
+                    Text("Use colors from your phone wallpaper.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = dynamicColor && dynamicSupported, onCheckedChange = onDynamicColorChange, enabled = dynamicSupported)
             }
         }
     }
@@ -309,6 +521,12 @@ internal fun AppearanceSettings(
     onThemeModeChange: (String) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
+    appStoreEnabled: Boolean,
+    onAppStoreEnabledChange: (Boolean) -> Unit,
+    autoSendEnabled: Boolean,
+    onAutoSendEnabledChange: (Boolean) -> Unit,
+    wifiOnlyDownloads: Boolean,
+    onWifiOnlyDownloadsChange: (Boolean) -> Unit,
     saveFolder: SaveFolder,
     folderError: String,
     onChooseFolder: (Uri) -> Unit,

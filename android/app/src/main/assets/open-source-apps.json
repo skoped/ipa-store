@@ -1,0 +1,50 @@
+[
+  {
+    "name": "UTM",
+    "developer": "UTM App",
+    "description": "Run virtual machines on iPhone and iPad.",
+    "repo": "utmapp/UTM",
+    "license": "Apache-2.0",
+    "asset": "UTM.ipa"
+  },
+  {
+    "name": "Delta",
+    "developer": "Riley Testut",
+    "description": "Classic game emulator for iPhone and iPad.",
+    "repo": "rileytestut/Delta",
+    "license": "AGPL-3.0",
+    "asset": "Delta_1_6.ipa"
+  },
+  {
+    "name": "PPSSPP",
+    "developer": "Henrik Rydgård",
+    "description": "PlayStation Portable emulator.",
+    "repo": "hrydgard/ppsspp",
+    "license": "GPL-2.0-or-later",
+    "asset": "PPSSPP-iOS-v2.0.1.ipa"
+  },
+  {
+    "name": "iSH",
+    "developer": "iSH App",
+    "description": "Linux shell for iOS.",
+    "repo": "ish-app/ish",
+    "license": "GPL-3.0",
+    "asset": "iSH.ipa"
+  },
+  {
+    "name": "Provenance",
+    "developer": "Provenance Emu",
+    "description": "Multi-system emulator frontend for iOS and tvOS.",
+    "repo": "Provenance-Emu/Provenance",
+    "license": "GPL-3.0",
+    "asset": "Provenance-3.3.0-iOS.ipa"
+  },
+  {
+    "name": "SideStore",
+    "developer": "SideStore",
+    "description": "Open source on-device app installer.",
+    "repo": "SideStore/SideStore",
+    "license": "AGPL-3.0",
+    "asset": "SideStore.ipa"
+  }
+]

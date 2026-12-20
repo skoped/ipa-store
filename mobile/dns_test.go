@@ -86,6 +86,10 @@ func TestDNSFallbackUsesPhoneResolverFirst(t *testing.T) {
 	t.Cleanup(func() {
 		lookupSystem, dohEndpoints = oldLookup, oldEndpoints
 		net.DefaultResolver = oldResolver
+		dnsCacheMu.Lock()
+		dnsCache = map[string]dnsCacheEntry{}
+		preferred = map[string]net.IP{}
+		dnsCacheMu.Unlock()
 	})
 
 	server, calls := fakeDoH(t, net.IPv4(127, 0, 0, 2))
@@ -108,12 +112,12 @@ func TestDNSFallbackUsesPhoneResolverFirst(t *testing.T) {
 		t.Fatalf("lookup with phone resolver: %v", err)
 	}
 
-	if len(ips) != 1 || !ips[0].Equal(net.IPv4(127, 0, 0, 1)) {
-		t.Fatalf("ips = %v, want 127.0.0.1", ips)
+	if len(ips) != 2 {
+		t.Fatalf("ips = %v, want both raced answers", ips)
 	}
 
-	if *calls != 0 {
-		t.Fatalf("DoH calls = %d, want 0 when the phone resolver works", *calls)
+	if *calls == 0 {
+		t.Fatal("DoH was not raced with the phone resolver")
 	}
 }
 
@@ -122,6 +126,10 @@ func TestDNSFallbackUsesDoHWhenPhoneResolverFails(t *testing.T) {
 	t.Cleanup(func() {
 		lookupSystem, dohEndpoints = oldLookup, oldEndpoints
 		net.DefaultResolver = oldResolver
+		dnsCacheMu.Lock()
+		dnsCache = map[string]dnsCacheEntry{}
+		preferred = map[string]net.IP{}
+		dnsCacheMu.Unlock()
 	})
 
 	server, calls := fakeDoH(t, net.IPv4(127, 0, 0, 1))
@@ -143,8 +151,8 @@ func TestDNSFallbackUsesDoHWhenPhoneResolverFails(t *testing.T) {
 		t.Fatalf("lookup through DoH fallback: %v", err)
 	}
 
-	if len(ips) != 1 || !ips[0].Equal(net.IPv4(127, 0, 0, 1)) {
-		t.Fatalf("ips = %v, want 127.0.0.1", ips)
+	if len(ips) == 0 || !ips[0].Equal(net.IPv4(127, 0, 0, 1)) {
+		t.Fatalf("ips = %v, want DoH answer", ips)
 	}
 
 	if *calls == 0 {

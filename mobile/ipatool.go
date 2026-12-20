@@ -42,7 +42,66 @@ var (
 	cancelDownload context.CancelFunc
 	app            *state
 	setup          error
+
+	lookupMu    sync.Mutex
+	lookupCache = map[string]cachedApp{}
 )
+
+type cachedApp struct {
+	app    appstore.App
+	expiry time.Time
+}
+
+// lookupApp reuses a recent App Store lookup. Download, license and version
+// listing all need the same app, and repeated lookups add a full round trip.
+func lookupApp(s *state, account appstore.Account, appID int64, bundleID string) (appstore.App, error) {
+	key := fmt.Sprintf("%d|%s", appID, strings.ToLower(bundleID))
+	lookupMu.Lock()
+	if item, ok := lookupCache[key]; ok && time.Now().Before(item.expiry) {
+		lookupMu.Unlock()
+		return item.app, nil
+	}
+	lookupMu.Unlock()
+
+	out, err := s.store.Lookup(appstore.LookupInput{
+		Account:  account,
+		AppID:    appID,
+		BundleID: bundleID,
+		Platform: appstore.PlatformIPhone,
+	})
+	if err != nil {
+		return appstore.App{}, err
+	}
+
+	lookupMu.Lock()
+	lookupCache[key] = cachedApp{app: out.App, expiry: time.Now().Add(10 * time.Minute)}
+	lookupMu.Unlock()
+	return out.App, nil
+}
+
+func partialDownloadError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	for _, marker := range []string{"open partial file", "resume", ".tmp", ".ipatool-parts", "unexpected eof", "download is incomplete"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanPartialDownloads(directory string) {
+	if entries, err := os.ReadDir(directory); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			if strings.HasSuffix(name, ".tmp") || strings.HasSuffix(name, ".ipatool-parts") {
+				_ = os.RemoveAll(filepath.Join(directory, name))
+			}
+		}
+	}
+}
 
 // fileKeychain keeps ipatool credentials as files in the app's private state directory.
 type fileKeychain struct {
@@ -158,6 +217,7 @@ func Init(stateDir, cacheDir, nativeLibDir string) error {
 
 	// Fall back to DNS-over-HTTPS when the phone's DNS blocks a name.
 	_ = installDNSFallback()
+	installAppleTransport()
 
 	os.Setenv("XDG_STATE_HOME", stateDir)
 	os.Setenv("XDG_CACHE_HOME", cacheDir)
@@ -241,11 +301,16 @@ type AppInfo struct {
 	Genre      string  `json:"genre,omitempty"`
 }
 
+// AppVersion is one older App Store version of an app.
+type AppVersion struct {
+	ExternalVersionID string `json:"externalVersionId"`
+	Version           string `json:"version"`
+	ReleaseDate       int64  `json:"releaseDate"`
+}
+
 // AccountInfo returns the signed-in account as JSON, or an empty string when
 // no account is saved.
 func AccountInfo() (string, error) {
-	opMu.Lock()
-	defer opMu.Unlock()
 
 	s, err := ready()
 	if err != nil {
@@ -323,8 +388,6 @@ func Logout() error {
 
 // Search finds iOS apps on the App Store. It returns a JSON array of AppInfo.
 func Search(term string, limit int) (string, error) {
-	opMu.Lock()
-	defer opMu.Unlock()
 
 	s, err := ready()
 	if err != nil {
@@ -376,12 +439,136 @@ func Search(term string, limit int) (string, error) {
 	return marshal(apps)
 }
 
-// Download downloads the iOS app package into outputDir. When the account does
-// not own the app and acquireLicense is true, it obtains a free license first.
-// It returns the path of the saved .ipa file.
+// ListAppVersions returns older App Store versions for an app, newest first.
+// It leaves out the current version, because the normal download path already
+// provides it. Each item includes the external version ID needed to download
+// that exact package.
+func ListAppVersions(appID int64, bundleID string) (string, error) {
+
+	s, err := ready()
+	if err != nil {
+		return "", err
+	}
+
+	if appID == 0 && bundleID == "" {
+		return "", errors.New("app ID or bundle ID is required")
+	}
+
+	info, err := s.store.AccountInfo()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", errors.New("sign in first")
+		}
+
+		return "", err
+	}
+
+	acc := info.Account
+	var target appstore.App
+	if bundleID != "" || appID != 0 {
+		lookup, lookupErr := lookupApp(s, acc, appID, bundleID)
+		if lookupErr == nil {
+			target = lookup
+		} else if bundleID != "" && appID != 0 && !errors.Is(lookupErr, appstore.ErrAppNotFound) {
+			return "", lookupErr
+		}
+	}
+
+	if target.ID == 0 {
+		return "", errors.New("app was not found on the App Store")
+	}
+
+	list, err := s.store.ListVersions(appstore.ListVersionsInput{
+		Context:  context.Background(),
+		Account:  acc,
+		App:      target,
+		Platform: appstore.PlatformIPhone,
+	})
+	if errors.Is(err, appstore.ErrPasswordTokenExpired) && acc.Password != "" {
+		login, loginErr := s.store.Login(appstore.LoginInput{Email: acc.Email, Password: acc.Password})
+		if loginErr != nil {
+			return "", loginErr
+		}
+		acc = login.Account
+		list, err = s.store.ListVersions(appstore.ListVersionsInput{
+			Context:  context.Background(),
+			Account:  acc,
+			App:      target,
+			Platform: appstore.PlatformIPhone,
+		})
+	}
+	if err != nil {
+		return "", err
+	}
+
+	versions := make([]AppVersion, 0, len(list.ExternalVersionIdentifiers))
+	var lastErr error
+	for _, externalID := range list.ExternalVersionIdentifiers {
+		if externalID == "" || externalID == list.LatestExternalVersionID {
+			continue
+		}
+
+		meta, metaErr := s.store.GetVersionMetadata(appstore.GetVersionMetadataInput{
+			Context:   context.Background(),
+			Account:   acc,
+			App:       target,
+			VersionID: externalID,
+			Platform:  appstore.PlatformIPhone,
+		})
+		if errors.Is(metaErr, appstore.ErrPasswordTokenExpired) && acc.Password != "" {
+			login, loginErr := s.store.Login(appstore.LoginInput{Email: acc.Email, Password: acc.Password})
+			if loginErr != nil {
+				return "", loginErr
+			}
+			acc = login.Account
+			meta, metaErr = s.store.GetVersionMetadata(appstore.GetVersionMetadataInput{
+				Context:   context.Background(),
+				Account:   acc,
+				App:       target,
+				VersionID: externalID,
+				Platform:  appstore.PlatformIPhone,
+			})
+		}
+		if metaErr != nil {
+			lastErr = metaErr
+			continue
+		}
+
+		versions = append(versions, AppVersion{
+			ExternalVersionID: externalID,
+			Version:           meta.DisplayVersion,
+			ReleaseDate:       meta.ReleaseDate.UnixMilli(),
+		})
+		if len(versions) == 25 {
+			break
+		}
+	}
+
+	if len(versions) == 0 && lastErr != nil {
+		return "", lastErr
+	}
+
+	return marshal(versions)
+}
+
+// Download downloads the latest iOS app package into outputDir. When the
+// account does not own the app and acquireLicense is true, it obtains a free
+// license first. It returns the path of the saved .ipa file.
 func Download(appID int64, bundleID, outputDir string, acquireLicense bool, progress Progress) (string, error) {
-	opMu.Lock()
-	defer opMu.Unlock()
+	return download(appID, bundleID, "", outputDir, acquireLicense, progress)
+}
+
+// DownloadVersion downloads one exact App Store version. externalVersionID
+// comes from ListAppVersions.
+func DownloadVersion(appID int64, bundleID, externalVersionID, outputDir string, acquireLicense bool, progress Progress) (string, error) {
+	if strings.TrimSpace(externalVersionID) == "" {
+		return "", errors.New("external version ID is required")
+	}
+
+	return download(appID, bundleID, externalVersionID, outputDir, acquireLicense, progress)
+}
+
+func download(appID int64, bundleID, externalVersionID, outputDir string, acquireLicense bool, progress Progress) (string, error) {
 
 	s, err := ready()
 	if err != nil {
@@ -414,9 +601,9 @@ func Download(appID int64, bundleID, outputDir string, acquireLicense bool, prog
 	platform := appstore.PlatformIPhone
 
 	if bundleID != "" {
-		lookup, lookupErr := s.store.Lookup(appstore.LookupInput{Account: acc, AppID: appID, BundleID: bundleID, Platform: platform})
+		lookup, lookupErr := lookupApp(s, acc, appID, bundleID)
 		if lookupErr == nil {
-			target = lookup.App
+			target = lookup
 		} else if appID == 0 || !errors.Is(lookupErr, appstore.ErrAppNotFound) {
 			return "", lookupErr
 		}
@@ -449,13 +636,14 @@ func Download(appID int64, bundleID, outputDir string, acquireLicense bool, prog
 		}
 
 		return s.store.Download(appstore.DownloadInput{
-			Context:    ctx,
-			Account:    account,
-			App:        target,
-			OutputPath: outputDir,
-			Progress:   bar,
-			Platform:   platform,
-			ApplySinfs: true,
+			Context:           ctx,
+			Account:           account,
+			App:               target,
+			OutputPath:        outputDir,
+			Progress:          bar,
+			ExternalVersionID: externalVersionID,
+			Platform:          platform,
+			ApplySinfs:        true,
 		})
 	}
 
@@ -485,6 +673,13 @@ func Download(appID int64, bundleID, outputDir string, acquireLicense bool, prog
 		}
 
 		acc = refreshed.Account
+		out, err = download(acc)
+	}
+
+	if err != nil && ctx.Err() == nil && partialDownloadError(err) {
+		// A half-written temp file or a stale parts folder blocks a resume.
+		// Remove it once and start from zero, as the user asked.
+		cleanPartialDownloads(outputDir)
 		out, err = download(acc)
 	}
 
@@ -570,8 +765,6 @@ func CancelDownload() {
 // GetLicense acquires a free App Store license for the app. It returns nil when
 // the account already owns the app.
 func GetLicense(appID int64, bundleID string) error {
-	opMu.Lock()
-	defer opMu.Unlock()
 
 	s, err := ready()
 	if err != nil {
@@ -592,11 +785,11 @@ func GetLicense(appID int64, bundleID string) error {
 	}
 
 	acc := info.Account
-	target := appstore.App{ID: appID, BundleID: bundleID}
+	var target appstore.App
 	if bundleID != "" || appID != 0 {
-		lookup, lookupErr := s.store.Lookup(appstore.LookupInput{Account: acc, AppID: appID, BundleID: bundleID, Platform: appstore.PlatformIPhone})
+		lookup, lookupErr := lookupApp(s, acc, appID, bundleID)
 		if lookupErr == nil {
-			target = lookup.App
+			target = lookup
 		} else if bundleID != "" && appID != 0 && !errors.Is(lookupErr, appstore.ErrAppNotFound) {
 			return lookupErr
 		}
@@ -636,8 +829,6 @@ func GetLicense(appID int64, bundleID string) error {
 // CountryCode returns the lowercase App Store country code for the signed-in
 // account, or "us" when no account is signed in.
 func CountryCode() (string, error) {
-	opMu.Lock()
-	defer opMu.Unlock()
 
 	s, err := ready()
 	if err != nil {

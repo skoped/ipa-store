@@ -244,6 +244,7 @@ internal fun Avatar(email: String, name: String, modifier: Modifier = Modifier) 
 @Composable
 internal fun FloatingBottomBar(
     page: Int,
+    appStoreEnabled: Boolean,
     onPageChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -260,9 +261,12 @@ internal fun FloatingBottomBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BottomBarItem("Browse", R.drawable.ic_browse, selected = page == 0) { onPageChange(0) }
-            BottomBarItem("Apps", R.drawable.ic_apps, selected = page == 1) { onPageChange(1) }
-            BottomBarItem("Games", R.drawable.ic_games, selected = page == 2) { onPageChange(2) }
+            BottomBarItem("Open source", R.drawable.ic_browse, selected = page == 4) { onPageChange(4) }
+            if (appStoreEnabled) {
+                BottomBarItem("Browse", R.drawable.ic_browse, selected = page == 0) { onPageChange(0) }
+                BottomBarItem("Apps", R.drawable.ic_apps, selected = page == 1) { onPageChange(1) }
+                BottomBarItem("Games", R.drawable.ic_games, selected = page == 2) { onPageChange(2) }
+            }
             BottomBarItem("Library", R.drawable.ic_library, selected = page == 3) { onPageChange(3) }
         }
     }
@@ -277,7 +281,7 @@ internal fun BottomBarItem(
 ) {
     val container by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-        animationSpec = tween(180),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
         label = "barContainer",
     )
     val content by animateColorAsState(
@@ -286,17 +290,17 @@ internal fun BottomBarItem(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(180),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
         label = "barContent",
     )
     val horizontal by animateDpAsState(
         targetValue = if (selected) 18.dp else 12.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
         label = "barPadding",
     )
     val iconScale by animateFloatAsState(
         targetValue = if (selected) 1.12f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
         label = "barIconScale",
     )
     Surface(
@@ -322,12 +326,12 @@ internal fun BottomBarItem(
             )
             AnimatedVisibility(
                 visible = selected,
-                enter = fadeIn(tween(140)) + expandHorizontally(
-                    animationSpec = tween(220),
+                enter = fadeIn(animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f)) + expandHorizontally(
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
                     expandFrom = Alignment.Start,
                 ),
-                exit = fadeOut(tween(90)) + shrinkHorizontally(
-                    animationSpec = tween(160),
+                exit = fadeOut(animationSpec = spring(dampingRatio = 0.9f, stiffness = 800f)) + shrinkHorizontally(
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 800f),
                     shrinkTowards = Alignment.Start,
                 ),
             ) {
@@ -345,6 +349,7 @@ internal fun BottomBarItem(
 @Composable
 internal fun SideNavBar(
     page: Int,
+    appStoreEnabled: Boolean,
     onPageChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -361,17 +366,20 @@ internal fun SideNavBar(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val items = listOf(
-                Triple("Browse", R.drawable.ic_browse, 0),
-                Triple("Apps", R.drawable.ic_apps, 1),
-                Triple("Games", R.drawable.ic_games, 2),
-                Triple("Library", R.drawable.ic_library, 3),
-            )
+            val items = buildList {
+                add(Triple("Open source", R.drawable.ic_browse, 4))
+                if (appStoreEnabled) {
+                    add(Triple("Browse", R.drawable.ic_browse, 0))
+                    add(Triple("Apps", R.drawable.ic_apps, 1))
+                    add(Triple("Games", R.drawable.ic_games, 2))
+                }
+                add(Triple("Library", R.drawable.ic_library, 3))
+            }
             for ((label, icon, index) in items) {
                 val selected = page == index
                 val container by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                    animationSpec = tween(180),
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
                     label = "sideContainer",
                 )
                 val content by animateColorAsState(
@@ -380,7 +388,7 @@ internal fun SideNavBar(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    animationSpec = tween(180),
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
                     label = "sideContent",
                 )
                 Surface(

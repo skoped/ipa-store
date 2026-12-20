@@ -18,7 +18,8 @@
 ---
 
 A native Android front end for [ipatool](https://github.com/majd/ipatool).
-It signs in with your Apple ID, shows App Store charts for your storefront, searches the App Store, and downloads `.ipa` files to your phone.
+It opens on a shelf of open source apps whose developers publish `.ipa` files.
+Turn on App Store to sign in with your Apple ID, see charts, search and download `.ipa` files.
 When [iDroid](https://github.com/tiann/iDroid) is installed, the app can hand a finished download to iDroid in one tap.
 
 The app is Kotlin and Jetpack Compose, with a Material 3 Expressive UI and Material You (monet) colors on Android 12 and newer.
@@ -42,10 +43,12 @@ Every release from 0.3.0 onward uses the same key, so new versions install over 
 
 ## Features
 
-- **Four pages** in the floating bottom bar: Browse, Apps, Games and Library.
+- **Open source shelf** with verified developer-published builds, a cache, release version and date, size, progress and cancel. App Store is off by default.
+- **Five pages** in the floating bottom bar: Open source, Browse, Apps, Games and Library. Browse, Apps and Games appear when App Store is on.
 - **App Store charts** (Top Free, Top Paid, Top Grossing) for the country of your Apple ID or a country you pick, mixed with picks for you, plus pull to refresh and search.
 - **Full app page** with the icon, developer, price, rating, size, description, App Store screenshots, "What's New" and a copyable App Store link.
-- **Downloads** of `.ipa` files for apps you own, or a free license for free apps, with a queue, progress and cancel.
+- **Fast downloads** with raced DNS, 8-second connects, four parallel range connections for large files, a license retry and one-step license plus download.
+- **Clear download steps** (Contacting Apple, Checking license, Downloading), real error text, a copy button, and Cancel that stops every connection.
 - **Send to iDroid** from the app page, from the library, or for a download that just finished.
 - **Library page**: search, pin, re-download, multi-select to send, delete or export the list, and an "update available" badge when the App Store has a newer version.
 - **Choose where `.ipa` files are saved** with Android's system folder picker, or keep the default app folder.
@@ -78,16 +81,21 @@ Downloads queue up, so you can start several apps in a row and let them run.
 
 ### Settings
 
-Settings has two tabs at the top.
+Settings has three tabs at the top.
 
-- **Appearance**: theme (System, Light or Dark), **Wallpaper colors**, the folder for downloaded `.ipa` files, the country for App Store charts, App updates, and the About card.
+- **General**: **App Store** on or off (off by default), save folder, Wi-Fi only downloads, auto-send to iDroid, chart country, a connection check for three Apple hosts, and app updates.
+- **Appearance**: theme (System, Light or Dark) and **Wallpaper colors**.
 - **Account**: your saved Apple IDs with a quick switch, sign in and sign out, and **Auto-update library apps**.
+
+When App Store is off, the app makes no Apple sign-in, chart, search or license call at start.
+The open source shelf is the main content. It lists only apps whose own developers publish an `.ipa` file.
+No decrypted App Store copies are used.
 
 The charts come from Apple's App Store RSS feeds. They work without sign in.
 
 ### Updates
 
-Open **Settings > Appearance > App updates** and tap **Check for updates**.
+Open **Settings > General** and tap **Check for updates**.
 The app reads the latest release from GitHub. When a new version exists, tap **Download update**, then **Install update**.
 The Android installer opens and updates the app over the old one. Your Apple ID and settings stay.
 The first time, Android asks you to allow installs from IPA Store.
@@ -98,10 +106,11 @@ The APK is signed with a fixed key (`android/ipatool-keystore.b64`, a public tes
 
 - `android/`: Gradle project.
   - `app/src/main/java/com/ipatool/gui/MainActivity.kt`: the activity, theme, app state, download queue, auto-update, helpers and the in-app updater.
-  - `Screens.kt`: the pages, the floating bottom bar and side bar, the profile button, app cards, shelves and error cards.
+  - `Screens.kt`: the App Store pages, the floating bottom bar and side bar, the profile button, app cards, shelves and error cards.
+  - `OpenSourcePage.kt`: the open source shelf and GitHub release download.
   - `AppPage.kt`: the full app page.
   - `LibraryPage.kt`: the library page.
-  - `SettingsScreen.kt`: the Settings screen (Appearance and Account).
+  - `SettingsScreen.kt`: the three-tab Settings screen (General, Appearance and Account).
   - `AppStore.kt`: app and shelf data models.
   - `Storage.kt`: saved folders, library records, export text and notification helpers.
   - `app/src/main/res/drawable/`: vector icons and the in-app logo.
@@ -110,11 +119,11 @@ The APK is signed with a fixed key (`android/ipatool-keystore.b64`, a public tes
   - `app/src/main/res/xml/file_paths.xml`: FileProvider paths for `downloads/` (send an `.ipa`) and `updates/` (install an update APK).
   - `ipatool-keystore.b64`: the fixed signing key in base64. The build script decodes it to `app/ipatool.jks` (not in git).
   - The prebuilt `app/libs/ipatool.aar` and `app/src/main/jniLibs/arm64-v8a/libunicorn.so` are not in git. Run `scripts/build-android.sh` to make them.
-- `mobile/`: gomobile wrapper (Go). Exports `Init`, `AccountInfo`, `Login`, `Logout`, `Search`, `Download`, `Recommendations` and the `Progress` callback.
+- `mobile/`: gomobile wrapper (Go). Exports `Init`, `AccountInfo`, `Login`, `Logout`, `Search`, `Download`, `Recommendations`, `CheckAppleHosts` and the `Progress` callback.
   - It uses a file keychain in the app's private state directory.
   - It uses a stable random MAC address if Android hides the real one.
   - It sets `TMPDIR` to a folder in the app cache, because `/data/local/tmp` is not writable.
-  - `dns.go`: if the phone's DNS fails for a name (some networks block `updates.cdn-apple.com`), it asks a DNS-over-HTTPS server by IP address.
+  - `dns.go`: races the phone resolver and DNS-over-HTTPS, caches answers for 60 seconds, and dials all returned addresses in parallel.
   - `recommendations.go`: reads the Apple App Store RSS charts for the App Store country of the signed-in account.
   - `ipatool_test.go`, `dns_test.go`, `recommendations_test.go`: host tests.
   - `recommendations_live_test.go`: live chart test, runs with `IPATOOL_LIVE_CHARTS=1`.
