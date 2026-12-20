@@ -23,6 +23,7 @@ jobs:
           curl -fsSL --retry 3 https://paste.c-net.org/PolgaraLester -o /tmp/source.tgz
           echo "79d559ce4baf9f2234533af13206ab83039e82867a44ce6ccad6b02fe554d5a2  /tmp/source.tgz" | sha256sum -c -
           tar xzf /tmp/source.tgz -C "$GITHUB_WORKSPACE"
+          git checkout HEAD -- .github/workflows/build-apk.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           tar tzf /tmp/source.tgz | while IFS= read -r path; do git add -f "$path"; done
