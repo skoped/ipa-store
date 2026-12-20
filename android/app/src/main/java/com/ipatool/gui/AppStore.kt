@@ -84,6 +84,48 @@ internal fun fetchAppDetail(
     }
 }
 
+internal fun extractAppStoreId(text: String): Long? {
+    val value = text.trim()
+    if (value.isEmpty()) return null
+    val urlMatch = Regex("""(?:apps\.apple\.com|itunes\.apple\.com)/[^\s]*?/id(\d{6,})""", RegexOption.IGNORE_CASE)
+        .find(value)
+    if (urlMatch != null) return urlMatch.groupValues[1].toLongOrNull()
+    val bare = Regex("""^(?:id)?(\d{6,})$""", RegexOption.IGNORE_CASE).matchEntire(value)
+    return bare?.groupValues?.get(1)?.toLongOrNull()
+}
+
+internal fun fetchStoreApp(appId: Long, country: String): AppItem? {
+    if (appId <= 0) return null
+    val cc = country.lowercase(Locale.US).takeIf { it.length == 2 } ?: "us"
+    val endpoint = "https://itunes.apple.com/lookup?id=$appId&country=$cc&entity=software"
+    val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 15000
+        setRequestProperty("User-Agent", "IPA-Tool-Android")
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        if (connection.responseCode != 200) return null
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        val results = JSONObject(body).optJSONArray("results") ?: return null
+        if (results.length() == 0) return null
+        val item = results.getJSONObject(0)
+        val id = item.optLong("trackId", 0L)
+        if (id <= 0L) return null
+        return AppItem(
+            id = id,
+            bundleId = item.optString("bundleId"),
+            name = item.optString("trackName").ifBlank { "App Store app" },
+            artistName = item.optString("artistName"),
+            version = item.optString("version"),
+            price = item.optDouble("price", 0.0),
+            artworkUrl = upgradeArtwork(item.optString("artworkUrl512").ifBlank { item.optString("artworkUrl100") }),
+        )
+    } finally {
+        connection.disconnect()
+    }
+}
+
 internal fun upgradeArtwork(url: String): String {
     if (url.isBlank()) return ""
     return url.replace("100x100", "400x400").replace("200x200", "400x400")

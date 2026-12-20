@@ -1,0 +1,28 @@
+--- a/pkg/appstore/appstore_partial_zip.go
++++ b/pkg/appstore/appstore_partial_zip.go
+@@ -30,6 +30,7 @@
+ type versionMetadata struct {
+ 	DisplayVersion string
+ 	ReleaseDate    time.Time
++	Size           int64
+ }
+ 
+ // rangeReaderReadAhead is the minimum size of a remote read. archive/zip parses the central
+@@ -310,6 +311,7 @@
+ 			return versionMetadata{}, err
+ 		}
+ 
++		metadata.Size = size
+ 		return metadata, nil
+ 	}
+ 
+--- a/pkg/appstore/appstore_get_version_metadata.go
++++ b/pkg/appstore/appstore_get_version_metadata.go
+@@ -19,6 +19,7 @@
+ type GetVersionMetadataOutput struct {
+ 	DisplayVersion string
+ 	ReleaseDate    time.Time
++	Size           int64
+ }
+ 
+ func (t *appstore) GetVersionMetadata(input GetVersionMetadataInput) (GetVersionMetadataOutput, error) {

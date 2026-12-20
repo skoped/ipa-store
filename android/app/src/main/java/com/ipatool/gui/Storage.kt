@@ -213,7 +213,7 @@ internal fun sanitizeFileName(value: String): String {
 }
 
 internal fun ipaFileName(app: AppItem): String {
-    val version = if (app.version.isBlank()) "" else "_${sanitizeFileName(app.version)}"
+    val version = if (app.version.isBlank()) "" else " ${sanitizeFileName(app.version)}"
     return "${sanitizeFileName(app.name)}$version.ipa"
 }
 
@@ -228,6 +228,19 @@ internal fun saveIpaToChosenFolder(
 ): SaveOutcome {
     val folder = currentSaveFolder(prefs)
     if (folder.isDefault) {
+        val targetName = if (preferredName.endsWith(".ipa", ignoreCase = true)) preferredName else "$preferredName.ipa"
+        if (source.name != targetName) {
+            val target = File(source.parentFile, sanitizeFileName(targetName))
+            if (target.absolutePath != source.absolutePath) {
+                val moved = runCatching {
+                    if (target.exists()) target.delete()
+                    source.renameTo(target)
+                }.getOrDefault(false)
+                if (moved) {
+                    return SaveOutcome(target.absolutePath, false, target.name, null)
+                }
+            }
+        }
         return SaveOutcome(source.absolutePath, false, source.name, null)
     }
 

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -599,6 +600,7 @@ internal fun BrowsePage(
 ) {
     val focusManager = LocalFocusManager.current
     val searchFocusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
     var searchFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(focusSearchTick) {
@@ -615,6 +617,7 @@ internal fun BrowsePage(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = PaddingValues(top = 16.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -825,6 +828,7 @@ internal fun ChartsPage(
     onRefresh: () -> Unit,
     onAppClick: (AppItem) -> Unit,
 ) {
+    val listState = rememberLazyListState()
     PullToRefreshBox(
         isRefreshing = loading && shelves != null,
         onRefresh = onRefresh,
@@ -832,6 +836,7 @@ internal fun ChartsPage(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = PaddingValues(top = 16.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {

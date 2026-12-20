@@ -3,6 +3,7 @@ package com.ipatool.gui
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -37,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -225,6 +229,10 @@ internal fun downloadOpenSource(
 @Composable
 internal fun OpenSourcePage(
     wideScreen: Boolean,
+    recentApps: List<AppItem>,
+    idroidItems: List<LibraryItem>,
+    onOpenApp: (AppItem) -> Unit,
+    onSendItem: (LibraryItem) -> Unit,
     onDownloaded: (OpenSourceApp, File, String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -232,7 +240,20 @@ internal fun OpenSourcePage(
     val apps = remember { loadOpenSourceApps(context) }
     val releases = remember { mutableStateMapOf<String, OpenSourceRelease>() }
     val cached = remember { loadReleaseCache(context) }
-    var query by remember { mutableStateOf("") }
+    val installedTags = remember {
+        mutableStateMapOf<String, String>().apply {
+            val raw = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getString("open_source_installed", "") ?: ""
+            if (raw.isNotBlank()) {
+                runCatching {
+                    val root = JSONObject(raw)
+                    for (repo in root.keys()) put(repo, root.optString(repo))
+                }
+            }
+        }
+    }
+    val listState = rememberLazyListState()
+    var query by rememberSaveable { mutableStateOf("") }
     var downloadingRepo by remember { mutableStateOf("") }
     var cancelFlag by remember { mutableStateOf(false) }
     var progressDone by remember { mutableStateOf(0L) }
@@ -243,11 +264,10 @@ internal fun OpenSourcePage(
 
     LaunchedEffect(Unit) {
         releases.putAll(cached)
-        val missing = apps.filter { cached[it.repo] == null }
-        if (missing.isEmpty()) return@LaunchedEffect
+        if (apps.isEmpty()) return@LaunchedEffect
         val fetched = withContext(Dispatchers.IO) {
             coroutineScope {
-                missing.map { app ->
+                apps.map { app ->
                     async {
                         app.repo to runCatching { fetchOpenSourceRelease(app) }.getOrNull()
                     }
@@ -266,6 +286,11 @@ internal fun OpenSourcePage(
             it.developer.contains(query, ignoreCase = true) ||
             it.description.contains(query, ignoreCase = true)
     }
+    val updates = apps.mapNotNull { app ->
+        val release = releases[app.repo] ?: return@mapNotNull null
+        val installed = installedTags[app.repo] ?: return@mapNotNull null
+        if (release.tag.trimStart('v', 'V') != installed.trimStart('v', 'V')) app to release else null
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -274,6 +299,7 @@ internal fun OpenSourcePage(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            state = listState,
             contentPadding = PaddingValues(top = 16.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -306,6 +332,70 @@ internal fun OpenSourcePage(
                         singleLine = true,
                         shape = RoundedCornerShape(28.dp),
                     )
+                }
+            }
+
+            if (recentApps.isNotEmpty()) {
+                item {
+                    FeedShelf(
+                        title = "Recently viewed",
+                        horizontal = horizontal,
+                    ) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = horizontal - 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(recentApps, key = { it.id }) { app ->
+                                AppStoreCard(app = app, onClick = { onOpenApp(app) })
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (idroidItems.isNotEmpty()) {
+                item {
+                    FeedShelf(
+                        title = "On iDroid",
+                        horizontal = horizontal,
+                    ) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = horizontal - 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(idroidItems, key = { it.key }) { item ->
+                                FeedItemCard(
+                                    name = item.name,
+                                    subtitle = if (item.version.isBlank()) "Sent to iDroid" else "v${item.version} · Sent to iDroid",
+                                    artworkUrl = item.artworkUrl,
+                                    onClick = { onSendItem(item) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (updates.isNotEmpty()) {
+                item {
+                    FeedShelf(
+                        title = "Updates",
+                        horizontal = horizontal,
+                    ) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = horizontal - 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(updates, key = { it.first.repo }) { (app, release) ->
+                                FeedItemCard(
+                                    name = app.name,
+                                    subtitle = "v${installedTags[app.repo]} → v${release.tag.trimStart('v', 'V')}",
+                                    artworkUrl = "https://github.com/${app.repo.substringBefore('/')}.png?size=120",
+                                    onClick = { query = app.name },
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -373,7 +463,13 @@ internal fun OpenSourcePage(
                                 )
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(app.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                            app.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                                 Text(
                                     text = "${app.developer} · ${app.license}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -462,6 +558,11 @@ internal fun OpenSourcePage(
                                             }
                                         }
                                         result.onSuccess { file ->
+                                            installedTags[app.repo] = target.tag
+                                            val root = JSONObject()
+                                            for ((repo, tag) in installedTags) root.put(repo, tag)
+                                            context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                                                .edit().putString("open_source_installed", root.toString()).apply()
                                             message = "Downloaded ${app.name}. Use Send to iDroid when it appears."
                                             onDownloaded(app, file, target.tag)
                                         }.onFailure {
@@ -496,5 +597,74 @@ internal fun OpenSourcePage(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FeedShelf(
+    title: String,
+    horizontal: androidx.compose.ui.unit.Dp,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(horizontal = horizontal),
+        )
+        content()
+    }
+}
+
+@Composable
+private fun FeedItemCard(
+    name: String,
+    subtitle: String,
+    artworkUrl: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(124.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(104.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleLarge)
+            if (artworkUrl.isNotBlank()) {
+                AsyncImage(
+                    model = artworkUrl,
+                    contentDescription = "$name icon",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
     }
 }

@@ -57,7 +57,17 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.ipatool.gui.mobile.Mobile
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import java.util.Locale
+
+data class AppStoreVersion(
+    val externalVersionID: String,
+    val version: String,
+    val releaseDate: Long,
+    val sizeBytes: Long = 0L,
+)
 
 @Composable
 internal fun AppPage(
@@ -78,6 +88,7 @@ internal fun AppPage(
     wideScreen: Boolean,
     onBack: () -> Unit,
     onDownload: () -> Unit,
+    onDownloadVersion: (AppStoreVersion) -> Unit,
     onCancelDownload: () -> Unit,
     onCancelQueued: () -> Unit,
     onGetLicense: () -> Unit,
@@ -91,6 +102,11 @@ internal fun AppPage(
     var detailError by remember(app.id) { mutableStateOf("") }
     var reloadKey by remember(app.id) { mutableIntStateOf(0) }
     var confirmLowSpace by remember(app.id) { mutableStateOf(false) }
+    var versions by remember(app.id) { mutableStateOf<List<AppStoreVersion>>(emptyList()) }
+    var versionsLoading by remember(app.id) { mutableStateOf(false) }
+    var versionsError by remember(app.id) { mutableStateOf("") }
+    var versionsRequested by remember(app.id) { mutableStateOf(false) }
+    var versionsTick by remember(app.id) { mutableIntStateOf(0) }
     val idroidInstalled = remember { isIdroidInstalled(context) }
     val horizontal = if (wideScreen) 32.dp else 16.dp
 
@@ -103,6 +119,40 @@ internal fun AppPage(
         result.onSuccess { detail = it }
             .onFailure { detailError = it.message ?: "Could not load app details from the App Store." }
         detailLoading = false
+    }
+
+    LaunchedEffect(versionsTick) {
+        if (versionsTick == 0) return@LaunchedEffect
+        versionsLoading = true
+        versionsError = ""
+        val result = runCatching {
+            withTimeout(60_000) {
+                withContext(Dispatchers.IO) { Mobile.listAppVersions(app.id, app.bundleId) }
+            }
+        }
+        result.onSuccess { json ->
+            val array = runCatching { JSONArray(json) }.getOrElse { JSONArray() }
+            val parsed = ArrayList<AppStoreVersion>(array.length())
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                val version = item.optString("version")
+                val external = item.optString("externalVersionId")
+                if (version.isBlank() || external.isBlank()) continue
+                parsed.add(
+                    AppStoreVersion(
+                        externalVersionID = external,
+                        version = version,
+                        releaseDate = item.optLong("releaseDate"),
+                        sizeBytes = item.optLong("size"),
+                    )
+                )
+            }
+            versions = parsed
+            if (parsed.isEmpty()) versionsError = "Apple returned no older versions for this app."
+        }.onFailure {
+            versionsError = friendlyAppleError(it.message ?: "Could not load older versions.")
+        }
+        versionsLoading = false
     }
 
     val loaded = detail
@@ -457,6 +507,78 @@ internal fun AppPage(
                 }
             }
 
+            item {
+                SectionCard(
+                    title = "Versions",
+                    modifier = Modifier.padding(horizontal = horizontal),
+                ) {
+                    Text(
+                        text = "Download an older App Store version. The file name includes the version, so files do not overwrite each other.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!versionsRequested) {
+                        FilledTonalButton(onClick = {
+                            versionsRequested = true
+                            versionsTick++
+                        }) {
+                            Text("Show older versions")
+                        }
+                    } else if (versionsLoading) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Checking Apple for older versions…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else if (versionsError.isNotBlank()) {
+                        Text(
+                            text = versionsError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CopyButton(text = versionsError, label = "Copy error")
+                            FilledTonalButton(onClick = { versionsTick++ }) { Text("Try again") }
+                        }
+                    } else {
+                        for (version in versions) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "v${version.version}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            if (version.releaseDate > 0) append(formatDateTime(version.releaseDate))
+                                            if (version.sizeBytes > 0) {
+                                                if (isNotEmpty()) append(" · ")
+                                                append(formatBytes(version.sizeBytes))
+                                            } else {
+                                                if (isNotEmpty()) append(" · ")
+                                                append("Size not reported")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                OutlinedButton(onClick = { onDownloadVersion(version) }) {
+                                    Text("Download")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (savedItem != null) {
                 item {
                     Column(
@@ -493,6 +615,11 @@ internal fun AppPage(
                             } else {
                                 "iDroid is not installed. The share menu will open."
                             },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "App Store .ipa files are encrypted. iDroid only installs unencrypted builds from developers.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

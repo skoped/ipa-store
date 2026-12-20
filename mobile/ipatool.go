@@ -307,6 +307,7 @@ type AppVersion struct {
 	ExternalVersionID string `json:"externalVersionId"`
 	Version           string `json:"version"`
 	ReleaseDate       int64  `json:"releaseDate"`
+	Size              int64  `json:"size"`
 }
 
 // AccountInfo returns the signed-in account as JSON, or an empty string when
@@ -539,6 +540,7 @@ func ListAppVersions(appID int64, bundleID string) (string, error) {
 			ExternalVersionID: externalID,
 			Version:           meta.DisplayVersion,
 			ReleaseDate:       meta.ReleaseDate.UnixMilli(),
+			Size:              meta.Size,
 		})
 		if len(versions) == 25 {
 			break
@@ -688,7 +690,7 @@ func download(appID int64, bundleID, externalVersionID, outputDir string, acquir
 
 	if err != nil {
 		if stalled.Load() {
-			return "", errors.New("Apple stopped responding for 2 minutes. Check your network or VPN, then try again.")
+			return "", errors.New("Cannot reach Apple's servers. Apple did not respond for 2 minutes. Check your network or VPN, then try again.")
 		}
 		if ctx.Err() != nil {
 			return "", errors.New("download canceled")

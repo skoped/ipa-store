@@ -374,11 +374,16 @@ internal fun GeneralSettings(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Auto-send to iDroid", style = MaterialTheme.typography.bodyMedium)
-                    Text("Send a finished .ipa to iDroid when it is installed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Send downloads to iDroid automatically", style = MaterialTheme.typography.bodyMedium)
+                    Text("When on, a finished .ipa goes to iDroid. Off by default.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = autoSendEnabled, onCheckedChange = onAutoSendEnabledChange)
             }
+            Text(
+                "App Store .ipa files are encrypted. iDroid only installs unencrypted builds from developers.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Text("CHARTS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -407,12 +412,19 @@ internal fun GeneralSettings(
                         result.onSuccess { json ->
                             val lines = ArrayList<String>()
                             val array = JSONArray(json)
+                            var failures = 0
                             for (i in 0 until array.length()) {
                                 val item = array.getJSONObject(i)
                                 val ok = item.optBoolean("ok")
+                                if (!ok) failures++
                                 lines.add("${if (ok) "OK" else "FAIL"}  ${item.optString("host")}  ${item.optLong("millis")} ms${if (ok) "" else "  ${item.optString("error")}"}")
                             }
-                            checkResult = lines.joinToString("\n")
+                            val heading = if (failures == 0) {
+                                "All Apple hosts answer."
+                            } else {
+                                "Cannot reach some Apple servers. Check your network or VPN."
+                            }
+                            checkResult = heading + "\n" + lines.joinToString("\n")
                         }.onFailure {
                             checkError = true
                             checkResult = it.message ?: "Connection check failed."

@@ -42,6 +42,9 @@ git -C "$ROOT/ipatool" checkout "$IPATOOL_COMMIT"
 if ! git -C "$ROOT/ipatool" apply --reverse --check "$ROOT/patches/ipatool.patch" 2>/dev/null; then
   git -C "$ROOT/ipatool" apply "$ROOT/patches/ipatool.patch"
 fi
+if ! git -C "$ROOT/ipatool" apply --reverse --check "$ROOT/patches/ipatool-version-size.patch" 2>/dev/null; then
+  git -C "$ROOT/ipatool" apply "$ROOT/patches/ipatool-version-size.patch"
+fi
 cp "$ROOT/patches/ipatool-cache_runtime_android.go" \
   "$ROOT/ipatool/internal/sap/unicorn/cache_runtime_android.go"
 

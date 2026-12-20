@@ -76,6 +76,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +112,7 @@ data class AppItem(
     val version: String,
     val price: Double,
     val artworkUrl: String,
+    val externalVersionID: String = "",
 )
 
 data class Shelf(
@@ -128,11 +130,13 @@ internal const val UPDATE_ASSET = "app-debug.apk"
 
 class MainActivity : ComponentActivity() {
     private val shortcutAction = mutableStateOf<String?>(null)
+    private val sharedText = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         shortcutAction.value = shortcutFromIntent(intent)
+        sharedText.value = sharedTextFromIntent(intent)
 
         val stateDir = File(filesDir, "state")
         val assetsCacheDir = File(cacheDir, "ipatool-cache")
@@ -186,6 +190,8 @@ class MainActivity : ComponentActivity() {
                     },
                     pendingShortcut = shortcutAction.value,
                     onShortcutHandled = { shortcutAction.value = null },
+                    pendingSharedText = sharedText.value,
+                    onSharedHandled = { sharedText.value = null },
                 )
             }
         }
@@ -195,11 +201,18 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         shortcutAction.value = shortcutFromIntent(intent)
+        sharedText.value = sharedTextFromIntent(intent)
     }
 
     private fun shortcutFromIntent(intent: Intent?): String? = when (intent?.action) {
         "com.ipatool.gui.SHORTCUT_SEARCH" -> "search"
         "com.ipatool.gui.SHORTCUT_LIBRARY" -> "library"
+        else -> null
+    }
+
+    private fun sharedTextFromIntent(intent: Intent?): String? = when (intent?.action) {
+        Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+        Intent.ACTION_VIEW -> intent.dataString
         else -> null
     }
 }
@@ -425,16 +438,19 @@ internal fun AppScreen(
     onWifiOnlyDownloadsChange: (Boolean) -> Unit,
     pendingShortcut: String?,
     onShortcutHandled: () -> Unit,
+    pendingSharedText: String?,
+    onSharedHandled: () -> Unit,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
+    val pageStateHolder = rememberSaveableStateHolder()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val wideScreen = LocalConfiguration.current.screenWidthDp >= 700
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.5.1"
+        }.getOrNull() ?: "0.6.0"
     }
 
     var page by rememberSaveable {
@@ -485,6 +501,28 @@ internal fun AppScreen(
 
     var library by remember { mutableStateOf(loadLibrary(prefs)) }
     val latestVersions = remember { mutableStateMapOf<Long, String>() }
+    val recentApps = remember {
+        mutableStateListOf<AppItem>().apply {
+            val raw = prefs.getString("recent_apps", "") ?: ""
+            if (raw.isNotBlank()) {
+                runCatching {
+                    val array = JSONArray(raw)
+                    for (i in 0 until array.length()) add(parseApp(array.getJSONObject(i)))
+                }
+            }
+        }
+    }
+    val sentNames = remember {
+        mutableStateListOf<String>().apply {
+            val raw = prefs.getString("idroid_sent_names", "") ?: ""
+            if (raw.isNotBlank()) {
+                runCatching {
+                    val array = JSONArray(raw)
+                    for (i in 0 until array.length()) add(array.optString(i))
+                }
+            }
+        }
+    }
     var saveFolder by remember { mutableStateOf(currentSaveFolder(prefs)) }
     var folderError by remember { mutableStateOf("") }
 
@@ -689,6 +727,32 @@ internal fun AppScreen(
         }
     }
 
+    fun rememberRecent(app: AppItem) {
+        if (app.id <= 0) return
+        recentApps.removeAll { it.id == app.id }
+        recentApps.add(0, app)
+        while (recentApps.size > 12) recentApps.removeAt(recentApps.lastIndex)
+        val array = JSONArray()
+        for (item in recentApps) {
+            array.put(JSONObject().apply {
+                put("id", item.id)
+                put("bundleId", item.bundleId)
+                put("name", item.name)
+                put("artistName", item.artistName)
+                put("version", item.version)
+                put("price", item.price)
+                put("artworkUrl", item.artworkUrl)
+            })
+        }
+        prefs.edit().putString("recent_apps", array.toString()).apply()
+    }
+
+    fun markSent(item: LibraryItem) {
+        if (sentNames.any { it.equals(item.name, ignoreCase = true) }) return
+        sentNames.add(item.name)
+        prefs.edit().putString("idroid_sent_names", JSONArray(sentNames).toString()).apply()
+    }
+
     fun removeQueued(app: AppItem) {
         val removed = downloadQueue.removeAll { it.id == app.id && it.bundleId == app.bundleId }
         if (removed) Toast.makeText(context, "${app.name} removed from the queue.", Toast.LENGTH_SHORT).show()
@@ -725,7 +789,18 @@ internal fun AppScreen(
             }
             val result = runCatching {
                 val path = withContext(Dispatchers.IO) {
-                    Mobile.download(next.id, next.bundleId, outputDir.absolutePath, true, listener)
+                    if (next.externalVersionID.isNotBlank()) {
+                        Mobile.downloadVersion(
+                            next.id,
+                            next.bundleId,
+                            next.externalVersionID,
+                            outputDir.absolutePath,
+                            true,
+                            listener,
+                        )
+                    } else {
+                        Mobile.download(next.id, next.bundleId, outputDir.absolutePath, true, listener)
+                    }
                 }
                 val version = next.version.ifBlank {
                     withContext(Dispatchers.IO) {
@@ -758,13 +833,15 @@ internal fun AppScreen(
             result.onSuccess { triple ->
                 val item = triple.first
                 val saveError = triple.second
-                library = library.filterNot { it.id == next.id || it.location == item.location } + item
+                library = library.filterNot { it.location == item.location } + item
                 saveLibrary(prefs, library)
                 lastFinished = item
                 lastDownloadAppId = next.id
                 downloadStage = ""
-                if (prefs.getBoolean("auto_send_idroid", false) && isIdroidInstalled(context)) {
+                val autoSent = prefs.getBoolean("auto_send_idroid", false) && isIdroidInstalled(context)
+                if (autoSent) {
                     sendLibraryItem(context, item)
+                    markSent(item)
                 }
                 if (saveError != null) {
                     downloadMessage = saveError
@@ -777,7 +854,7 @@ internal fun AppScreen(
                         item,
                     )
                 } else {
-                    downloadMessage = "Saved ${next.name}."
+                    downloadMessage = "Saved ${next.name}." + if (autoSent) " Sent to iDroid." else ""
                     downloadError = false
                     notifyDownloadFinished(
                         context,
@@ -861,6 +938,7 @@ internal fun AppScreen(
     }
 
     fun openApp(app: AppItem) {
+        rememberRecent(app)
         selectedApp = app
         if (currentDownload?.id != app.id) {
             lastDownloadAppId = -1L
@@ -888,9 +966,44 @@ internal fun AppScreen(
                 licenseResults[key] = "License added. You can download this app now." to false
             }.onFailure {
                 val raw = it.message ?: "Could not get a free license."
-                licenseResults[key] = (if (raw.contains("timed out", ignoreCase = true)) "Apple did not answer in time. Try again." else friendlyAppleError(raw)) to true
+                licenseResults[key] = (if (raw.contains("timed out", ignoreCase = true)) {
+                    "Cannot reach Apple's servers. Apple did not answer in time. Check your network or VPN, then try again.\n$raw"
+                } else {
+                    friendlyAppleError(raw)
+                }) to true
             }
             licenseBusy[key] = false
+        }
+    }
+
+    fun openStoreAppById(appId: Long, sourceText: String) {
+        if (!appStoreEnabled) {
+            Toast.makeText(context, "Turn on App Store in Settings to open App Store links.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        searching = true
+        searchError = false
+        searchMessage = "Opening the App Store page…"
+        scope.launch {
+            val result = runCatching {
+                withTimeout(20_000) {
+                    withContext(Dispatchers.IO) { fetchStoreApp(appId, resolvedCountry()) }
+                }
+            }
+            val app = result.getOrNull()
+            searching = false
+            if (app == null) {
+                searchMessage = "This link is not an app. Paste an App Store app link or app id."
+                searchError = true
+                Toast.makeText(context, searchMessage, Toast.LENGTH_LONG).show()
+            } else {
+                query = sourceText.trim()
+                searchActive = false
+                searchMessage = ""
+                searchError = false
+                showSettings = false
+                openApp(app)
+            }
         }
     }
 
@@ -898,6 +1011,11 @@ internal fun AppScreen(
         val term = (termOverride ?: query).trim()
         if (!appStoreEnabled) {
             Toast.makeText(context, "Turn on App Store in Settings to search.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val linkedId = extractAppStoreId(term)
+        if (linkedId != null) {
+            openStoreAppById(linkedId, term)
             return
         }
         if (term.isEmpty() || searching) return
@@ -1315,6 +1433,17 @@ internal fun AppScreen(
         }
     }
 
+    LaunchedEffect(pendingSharedText) {
+        val text = pendingSharedText ?: return@LaunchedEffect
+        val appId = extractAppStoreId(text)
+        if (appId == null) {
+            Toast.makeText(context, "This share is not an App Store app link.", Toast.LENGTH_LONG).show()
+        } else {
+            openStoreAppById(appId, text)
+        }
+        onSharedHandled()
+    }
+
     LaunchedEffect(pendingShortcut) {
         when (pendingShortcut) {
             "search" -> {
@@ -1429,10 +1558,20 @@ internal fun AppScreen(
                 wideScreen = wideScreen,
                 onBack = { selectedApp = null },
                 onDownload = { enqueueDownload(selectedAppSafe) },
+                onDownloadVersion = { version ->
+                    val chosen = selectedAppSafe.copy(
+                        version = version.version,
+                        externalVersionID = version.externalVersionID,
+                    )
+                    enqueueDownload(chosen)
+                },
                 onCancelDownload = { cancelActiveDownload() },
                 onCancelQueued = { removeQueued(selectedAppSafe) },
                 onGetLicense = { getLicense(selectedAppSafe) },
-                onSend = { item -> sendLibraryItem(context, item) },
+                onSend = { item ->
+                    sendLibraryItem(context, item)
+                    markSent(item)
+                },
                 onPinToggle = { savedForSelected?.let { togglePin(it) } },
                 onOpenAccount = {
                     selectedApp = null
@@ -1532,6 +1671,7 @@ internal fun AppScreen(
                 },
                 label = "mainPages",
             ) { currentPage ->
+                pageStateHolder.SaveableStateProvider("page-$currentPage") {
                 when (currentPage) {
                     0 -> BrowsePage(
                         signedIn = accountEmail.isNotEmpty(),
@@ -1576,8 +1716,14 @@ internal fun AppScreen(
                         onOpenItem = { item -> openApp(item.toAppItem()) },
                         onPinToggle = { item -> togglePin(item) },
                         onRedownload = { item -> redownload(item) },
-                        onSend = { item -> sendLibraryItem(context, item) },
-                        onSendSelected = { items -> sendLibraryItems(context, items) },
+                        onSend = { item ->
+                            sendLibraryItem(context, item)
+                            markSent(item)
+                        },
+                        onSendSelected = { items ->
+                            sendLibraryItems(context, items)
+                            items.forEach { markSent(it) }
+                        },
                         onDeleteSelected = { items -> deleteLibraryItems(items) },
                         onExport = { items ->
                             shareText(context, "IPA Store library", exportLibraryText(items))
@@ -1586,6 +1732,15 @@ internal fun AppScreen(
 
                     4 -> OpenSourcePage(
                         wideScreen = wideScreen,
+                        recentApps = recentApps.toList(),
+                        idroidItems = library.filter { item ->
+                            sentNames.any { it.equals(item.name, ignoreCase = true) }
+                        },
+                        onOpenApp = { app -> openApp(app) },
+                        onSendItem = { item ->
+                            sendLibraryItem(context, item)
+                            markSent(item)
+                        },
                         onDownloaded = { app, file, tag -> saveOpenSource(app, file, tag) },
                     )
 
@@ -1606,6 +1761,7 @@ internal fun AppScreen(
                         onRefresh = { loadRecommendations(currentPage) },
                         onAppClick = { openApp(it) },
                     )
+                }
                 }
             }
 
@@ -1645,7 +1801,10 @@ internal fun AppScreen(
                     if (finished != null) {
                         FinishedBanner(
                             item = finished,
-                            onSend = { sendLibraryItem(context, finished) },
+                            onSend = {
+                                sendLibraryItem(context, finished)
+                                markSent(finished)
+                            },
                             onDismiss = { lastFinished = null },
                         )
                     }
@@ -1703,7 +1862,7 @@ private fun QueueBanner(
                         text = "Downloading ${app.name}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     val detail = buildString {
@@ -1770,7 +1929,7 @@ private fun FinishedBanner(
                     text = item.name,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -71,6 +72,7 @@ internal fun LibraryPage(
     val selectedKeys = remember { mutableStateListOf<String>() }
     var confirmDelete by remember { mutableStateOf(false) }
     val horizontal = if (wideScreen) 32.dp else 16.dp
+    val listState = rememberLazyListState()
 
     val sorted = items.sortedWith(
         compareByDescending<LibraryItem> { it.pinned }.thenByDescending { it.downloadedAt }
@@ -96,6 +98,7 @@ internal fun LibraryPage(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            state = listState,
             contentPadding = PaddingValues(top = 16.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -200,6 +203,15 @@ internal fun LibraryPage(
                         }
                     }
                 }
+            }
+
+            item {
+                Text(
+                    text = "App Store .ipa files are encrypted. iDroid only installs unencrypted builds from developers.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = horizontal),
+                )
             }
 
             if (items.isEmpty()) {
