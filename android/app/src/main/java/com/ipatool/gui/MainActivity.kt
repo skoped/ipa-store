@@ -425,6 +425,12 @@ internal fun AppScreen(
     var searchMessage by remember { mutableStateOf("") }
     var searchError by remember { mutableStateOf(false) }
     val results = remember { mutableStateListOf<AppItem>() }
+    val externalResults = remember { mutableStateListOf<ExternalIpaRelease>() }
+    var externalLoading by remember { mutableStateOf(false) }
+    var externalError by remember { mutableStateOf("") }
+    var externalDownloading by remember { mutableStateOf("") }
+    var externalStatus by remember { mutableStateOf("") }
+    var externalStatusError by remember { mutableStateOf(false) }
 
     val searchHistory = remember {
         mutableStateListOf<String>().apply {
@@ -826,33 +832,51 @@ internal fun AppScreen(
     fun search(termOverride: String? = null) {
         val term = (termOverride ?: query).trim()
         if (term.isEmpty() || searching) return
-        if (accountEmail.isEmpty()) {
-            Toast.makeText(context, "Sign in first to search the App Store.", Toast.LENGTH_SHORT).show()
-            return
-        }
         query = term
         searching = true
         searchActive = true
         searchError = false
-        searchMessage = "Searching..."
+        searchMessage = if (accountEmail.isEmpty()) "Searching public IPA releases…" else "Searching…"
+        externalResults.clear()
+        externalError = ""
+        externalStatus = ""
+        externalLoading = true
         recordSearch(term)
         scope.launch {
-            val result = runCatching {
+            val appleResult = if (accountEmail.isNotEmpty()) runCatching {
                 withContext(Dispatchers.IO) { Mobile.search(term, 15) }
+            } else null
+            val externalResult = runCatching {
+                withContext(Dispatchers.IO) { searchExternalIpas(term) }
             }
-            result.onSuccess { json ->
+            appleResult?.onSuccess { json ->
                 val array = JSONArray(json)
                 results.clear()
-                for (i in 0 until array.length()) {
-                    results.add(parseApp(array.getJSONObject(i)))
-                }
-                searchMessage = if (results.isEmpty()) "No apps found." else "${results.size} apps found."
-                searchError = false
-            }.onFailure {
+                for (i in 0 until array.length()) results.add(parseApp(array.getJSONObject(i)))
+            }?.onFailure { error ->
                 results.clear()
-                searchMessage = it.message ?: "Search failed."
                 searchError = true
+                searchMessage = error.message ?: "App Store search failed."
             }
+            externalResult.onSuccess { releases -> externalResults.addAll(releases) }
+                .onFailure { error -> externalError = error.message ?: "Could not search external sources." }
+            if (appleResult == null || appleResult.isFailure) {
+                if (externalResults.isNotEmpty()) {
+                    searchError = false
+                    searchMessage = "${externalResults.size} public IPA release${if (externalResults.size == 1) "" else "s"} found."
+                } else if (externalError.isBlank()) {
+                    searchMessage = "No apps or public IPA releases found."
+                }
+            } else if (results.isNotEmpty() || externalResults.isNotEmpty()) {
+                searchMessage = buildList {
+                    if (results.isNotEmpty()) add("${results.size} App Store apps")
+                    if (externalResults.isNotEmpty()) add("${externalResults.size} public IPA releases")
+                }.joinToString(" · ") + " found."
+                searchError = false
+            } else if (searchMessage == "Searching…") {
+                searchMessage = "No apps or public IPA releases found."
+            }
+            externalLoading = false
             searching = false
         }
     }
@@ -863,6 +887,64 @@ internal fun AppScreen(
         searchMessage = ""
         searchError = false
         results.clear()
+        externalResults.clear()
+        externalError = ""
+        externalStatus = ""
+    }
+
+    fun downloadExternal(release: ExternalIpaRelease) {
+        if (externalDownloading.isNotBlank()) return
+        externalDownloading = release.downloadUrl
+        externalStatus = "Downloading ${release.name} from ${release.source}…"
+        externalStatusError = false
+        scope.launch {
+            val result = runCatching {
+                val file = withContext(Dispatchers.IO) {
+                    downloadExternalIpa(release, outputDir) { done, total ->
+                        mainHandler.post {
+                            progressDone = done
+                            progressTotal = total
+                        }
+                    }
+                }
+                val outcome = withContext(Dispatchers.IO) {
+                    saveIpaToChosenFolder(context, prefs, file, ipaFileName(AppItem(0, "", release.name, release.publisher, release.version, 0.0, "")))
+                }
+                LibraryItem(
+                    id = 0L,
+                    bundleId = "",
+                    name = release.name,
+                    artistName = listOf(release.source, release.publisher).filter { it.isNotBlank() }.joinToString(" · "),
+                    version = release.version,
+                    artworkUrl = "",
+                    location = outcome.location,
+                    isUri = outcome.isUri,
+                    sizeBytes = file.length(),
+                    downloadedAt = System.currentTimeMillis(),
+                    pinned = false,
+                ) to outcome.error
+            }
+            result.onSuccess { (item, saveError) ->
+                library = library.filterNot { it.location == item.location } + item
+                saveLibrary(prefs, library)
+                lastFinished = item
+                downloadMessage = saveError ?: "Saved ${release.name}."
+                downloadError = saveError != null
+                externalStatus = saveError ?: "Saved ${release.name} to your library."
+                externalStatusError = saveError != null
+                if (saveError != null) folderError = saveError
+                notifyDownloadFinished(
+                    context,
+                    "Download finished",
+                    if (saveError == null) "${release.name} is ready. Tap to open IPA Store." else "${release.name} is saved in app storage.",
+                    item,
+                )
+            }.onFailure { error ->
+                externalStatus = error.message ?: "Could not download this release."
+                externalStatusError = true
+            }
+            externalDownloading = ""
+        }
     }
 
     fun checkForUpdates(silent: Boolean) {
@@ -1426,6 +1508,9 @@ internal fun AppScreen(
                                 searchMessage = ""
                                 searchError = false
                                 results.clear()
+                                externalResults.clear()
+                                externalError = ""
+                                externalStatus = ""
                             }
                         },
                         searching = searching,
@@ -1444,6 +1529,13 @@ internal fun AppScreen(
                         },
                         onRefresh = { loadRecommendations(0) },
                         results = results,
+                        externalResults = externalResults,
+                        externalLoading = externalLoading,
+                        externalError = externalError,
+                        externalDownloading = externalDownloading,
+                        externalStatus = externalStatus,
+                        externalStatusError = externalStatusError,
+                        onExternalDownload = { downloadExternal(it) },
                         onAppClick = { openApp(it) },
                         history = searchHistory.toList(),
                         onClearHistory = { clearSearchHistory() },

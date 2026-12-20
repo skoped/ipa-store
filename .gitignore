@@ -8,7 +8,7 @@ android/app/ipatool.jks
 # Built native libraries and Go bindings (made by scripts/build-android.sh)
 android/app/libs/
 android/app/src/main/jniLibs/
-ipatool/
+/ipatool/
 .work/
 mobile/ipatool-sources.jar
 

@@ -584,6 +584,13 @@ internal fun BrowsePage(
     onRetry: () -> Unit,
     onRefresh: () -> Unit,
     results: List<AppItem>,
+    externalResults: List<ExternalIpaRelease>,
+    externalLoading: Boolean,
+    externalError: String,
+    externalDownloading: String,
+    externalStatus: String,
+    externalStatusError: Boolean,
+    onExternalDownload: (ExternalIpaRelease) -> Unit,
     onAppClick: (AppItem) -> Unit,
     history: List<String>,
     onClearHistory: () -> Unit,
@@ -659,7 +666,7 @@ internal fun BrowsePage(
                                 focusManager.clearFocus()
                                 onSearch(null)
                             },
-                            enabled = !searching && signedIn && query.isNotBlank(),
+                            enabled = !searching && query.isNotBlank(),
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
                         ) {
                             if (searching) {
@@ -745,9 +752,9 @@ internal fun BrowsePage(
                             ) {
                                 Icon(painterResource(R.drawable.ic_account), contentDescription = null)
                                 Column {
-                                    Text("Sign in to search and download", style = MaterialTheme.typography.titleMedium)
+                                    Text("Sign in for App Store downloads", style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        text = "Add your Apple ID in Account settings. You can browse without it.",
+                                        text = "Public IPA releases can be searched without an account. Add your Apple ID to search and download from the App Store.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     )
@@ -793,6 +800,47 @@ internal fun BrowsePage(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
+                if (externalLoading) {
+                    item(key = "external-loading") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Checking public GitHub and GitLab releases…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (externalError.isNotBlank()) {
+                    item(key = "external-error") {
+                        Text(
+                            externalError,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(externalResults, key = { "external-${it.downloadUrl}" }) { release ->
+                    ExternalReleaseCard(
+                        release = release,
+                        downloading = externalDownloading == release.downloadUrl,
+                        enabled = externalDownloading.isBlank(),
+                        onDownload = { onExternalDownload(release) },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                if (externalStatus.isNotBlank()) {
+                    item(key = "external-status") {
+                        Text(
+                            externalStatus,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (externalStatusError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             } else {
                 chartContent(
                     shelves = shelves,
@@ -801,6 +849,40 @@ internal fun BrowsePage(
                     onRetry = onRetry,
                     onAppClick = onAppClick,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExternalReleaseCard(
+    release: ExternalIpaRelease,
+    downloading: Boolean,
+    enabled: Boolean,
+    onDownload: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ElevatedCard(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(release.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(release.source, release.publisher, release.version).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilledTonalButton(onClick = onDownload, enabled = enabled) {
+                if (downloading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (downloading) "Downloading" else "Download IPA")
             }
         }
     }
