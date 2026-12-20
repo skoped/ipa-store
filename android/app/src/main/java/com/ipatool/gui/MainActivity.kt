@@ -2,78 +2,72 @@
 
 package com.ipatool.gui
 
-import android.content.ClipData
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -84,29 +78,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import coil3.compose.AsyncImage
 import com.ipatool.gui.mobile.Mobile
 import com.ipatool.gui.mobile.Progress
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -131,14 +121,16 @@ data class UpdateInfo(
     val url: String,
 )
 
-internal const val IDROID_PACKAGE = "dev.idroid.panel"
 internal const val RELEASES_API = "https://api.github.com/repos/skoped/ipatool-android/releases/latest"
 internal const val UPDATE_ASSET = "app-debug.apk"
 
 class MainActivity : ComponentActivity() {
+    private val shortcutAction = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        shortcutAction.value = shortcutFromIntent(intent)
 
         val stateDir = File(filesDir, "state")
         val assetsCacheDir = File(cacheDir, "ipatool-cache")
@@ -155,27 +147,55 @@ class MainActivity : ComponentActivity() {
         setContent {
             val context = LocalContext.current
             val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+            var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "system") ?: "system") }
             var dynamicColor by remember { mutableStateOf(prefs.getBoolean("dynamic_color", true)) }
 
-            IpaToolTheme(dynamicColor = dynamicColor) {
+            IpaToolTheme(themeMode = themeMode, dynamicColor = dynamicColor) {
                 AppScreen(
                     initError = initError,
                     outputDir = outputDir,
+                    themeMode = themeMode,
+                    onThemeModeChange = { mode ->
+                        themeMode = mode
+                        prefs.edit().putString("theme_mode", mode).apply()
+                    },
                     dynamicColor = dynamicColor,
                     onDynamicColorChange = { enabled ->
                         dynamicColor = enabled
                         prefs.edit().putBoolean("dynamic_color", enabled).apply()
                     },
+                    pendingShortcut = shortcutAction.value,
+                    onShortcutHandled = { shortcutAction.value = null },
                 )
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        shortcutAction.value = shortcutFromIntent(intent)
+    }
+
+    private fun shortcutFromIntent(intent: Intent?): String? = when (intent?.action) {
+        "com.ipatool.gui.SHORTCUT_SEARCH" -> "search"
+        "com.ipatool.gui.SHORTCUT_LIBRARY" -> "library"
+        else -> null
+    }
 }
 
 @Composable
-internal fun IpaToolTheme(dynamicColor: Boolean, content: @Composable () -> Unit) {
+internal fun IpaToolTheme(
+    themeMode: String,
+    dynamicColor: Boolean,
+    content: @Composable () -> Unit,
+) {
     val context = LocalContext.current
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = when (themeMode.lowercase()) {
+        "light" -> false
+        "dark" -> true
+        else -> isSystemInDarkTheme()
+    }
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -187,8 +207,15 @@ internal fun IpaToolTheme(dynamicColor: Boolean, content: @Composable () -> Unit
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
         motionScheme = MotionScheme.expressive(),
-        content = content,
-    )
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+        ) {
+            content()
+        }
+    }
 }
 
 internal fun formatBytes(value: Long): String {
@@ -206,40 +233,6 @@ internal fun formatBytes(value: Long): String {
 internal fun priceLabel(app: AppItem): String =
     if (app.price > 0) String.format("$%.2f", app.price) else "Free"
 
-internal fun isIdroidInstalled(context: Context): Boolean =
-    runCatching { context.packageManager.getPackageInfo(IDROID_PACKAGE, 0) }.isSuccess
-
-// Sends the downloaded .ipa to iDroid when it is installed, or opens the
-// Android share menu so the user can pick iDroid or another app.
-internal fun sendIpa(context: Context, path: String) {
-    runCatching {
-        val file = File(path)
-        if (!file.exists()) {
-            throw IllegalStateException("The .ipa file is not on the phone anymore.")
-        }
-
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "application/octet-stream"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newUri(context.contentResolver, file.name, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-
-        val direct = Intent(send).setPackage(IDROID_PACKAGE)
-        if (direct.resolveActivity(context.packageManager) != null) {
-            context.startActivity(direct)
-        } else {
-            context.startActivity(Intent.createChooser(send, "Send ${file.name} to iDroid"))
-        }
-    }.onFailure { error ->
-        Toast.makeText(context, error.message ?: "Could not send the file.", Toast.LENGTH_LONG).show()
-    }
-}
-
-// Apple does not give apps a profile picture for an Apple ID. Use the
-// Gravatar picture for the account email when one exists. Otherwise the
-// avatar shows the first letter of the account.
 internal fun gravatarUrl(email: String): String {
     val address = email.trim().lowercase()
     if (address.isEmpty()) return ""
@@ -357,8 +350,6 @@ internal fun downloadUpdateApk(url: String, dest: File, onProgress: (Long, Long)
     }
 }
 
-// Opens the Android installer for a downloaded update APK. When the app is not
-// allowed to install packages, it opens the system setting first.
 internal fun installUpdateApk(context: Context, file: File): String? {
     if (!file.exists()) {
         return "The update file is missing. Download it again."
@@ -375,7 +366,7 @@ internal fun installUpdateApk(context: Context, file: File): String? {
         return "Allow installs from IPA Tool, then tap Install update again."
     }
     return runCatching {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -389,52 +380,85 @@ internal fun installUpdateApk(context: Context, file: File): String? {
 internal fun AppScreen(
     initError: Throwable?,
     outputDir: File,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
+    pendingShortcut: String?,
+    onShortcutHandled: () -> Unit,
 ) {
     val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val wideScreen = LocalConfiguration.current.screenWidthDp >= 700
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.3.0"
+        }.getOrNull() ?: "0.4.0"
     }
 
-    var page by rememberSaveable { mutableStateOf(0) }
+    var page by rememberSaveable { mutableStateOf(prefs.getInt("last_tab", 0).coerceIn(0, 3)) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var settingsTab by rememberSaveable { mutableStateOf(0) }
+    var query by rememberSaveable { mutableStateOf(prefs.getString("last_query", "") ?: "") }
+    var libraryQuery by rememberSaveable { mutableStateOf("") }
+    var focusSearchTick by remember { mutableIntStateOf(0) }
 
     var accountName by remember { mutableStateOf("") }
     var accountEmail by remember { mutableStateOf("") }
+    val accounts = remember { mutableStateListOf<SavedAccount>() }
+    var appCountry by remember { mutableStateOf(prefs.getString("app_country", "us") ?: "us") }
+    var chartCountry by remember { mutableStateOf(prefs.getString("chart_country", "") ?: "") }
+
     var authBusy by remember { mutableStateOf(false) }
     var authMessage by remember { mutableStateOf("") }
-
+    var authError by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var authCode by remember { mutableStateOf("") }
     var needs2fa by remember { mutableStateOf(false) }
+    var showAddAccount by rememberSaveable { mutableStateOf(false) }
 
-    var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var searchActive by remember { mutableStateOf(false) }
     var searchMessage by remember { mutableStateOf("") }
+    var searchError by remember { mutableStateOf(false) }
     val results = remember { mutableStateListOf<AppItem>() }
+
+    val searchHistory = remember {
+        mutableStateListOf<String>().apply {
+            val raw = prefs.getString("search_history", "") ?: ""
+            if (raw.isNotBlank()) {
+                runCatching {
+                    val array = JSONArray(raw)
+                    for (i in 0 until array.length()) add(array.optString(i))
+                }
+            }
+        }
+    }
 
     val shelvesByPage = remember { mutableStateMapOf<Int, List<Shelf>>() }
     val pageLoading = remember { mutableStateMapOf<Int, Boolean>() }
     val pageErrors = remember { mutableStateMapOf<Int, String>() }
 
-    var selectedApp by remember { mutableStateOf<AppItem?>(null) }
+    var library by remember { mutableStateOf(loadLibrary(prefs)) }
+    val latestVersions = remember { mutableStateMapOf<Long, String>() }
+    var saveFolder by remember { mutableStateOf(currentSaveFolder(prefs)) }
+    var folderError by remember { mutableStateOf("") }
 
-    var acquireLicense by remember { mutableStateOf(false) }
-    var downloadingId by remember { mutableLongStateOf(-1L) }
-    var downloadTargetId by remember { mutableLongStateOf(-1L) }
+    var selectedApp by remember { mutableStateOf<AppItem?>(null) }
+    val licenseBusy = remember { mutableStateMapOf<String, Boolean>() }
+    val licenseResults = remember { mutableStateMapOf<String, Pair<String, Boolean>>() }
+
+    val downloadQueue = remember { mutableStateListOf<AppItem>() }
+    var currentDownload by remember { mutableStateOf<AppItem?>(null) }
     var progressDone by remember { mutableLongStateOf(0L) }
     var progressTotal by remember { mutableLongStateOf(-1L) }
     var downloadMessage by remember { mutableStateOf("") }
-    var downloadedId by remember { mutableLongStateOf(-1L) }
-    var downloadedPath by remember { mutableStateOf("") }
+    var downloadError by remember { mutableStateOf(false) }
+    var lastDownloadAppId by remember { mutableLongStateOf(-1L) }
+    var lastFinished by remember { mutableStateOf<LibraryItem?>(null) }
 
     var updateAvailable by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateChecking by remember { mutableStateOf(false) }
@@ -444,13 +468,144 @@ internal fun AppScreen(
     var updateReadyPath by remember { mutableStateOf("") }
     var updateMessage by remember { mutableStateOf("") }
 
+    var autoUpdateEnabled by remember { mutableStateOf(prefs.getBoolean("auto_update_enabled", false)) }
+    var autoUpdateAllowMobile by remember { mutableStateOf(prefs.getBoolean("auto_update_mobile", false)) }
+    var autoUpdateChecking by remember { mutableStateOf(false) }
+    var autoUpdateLastCheck by remember { mutableLongStateOf(prefs.getLong("auto_update_last_check", 0L)) }
+    val autoUpdateStatus = remember {
+        mutableStateListOf<String>().apply {
+            val raw = prefs.getString("auto_update_status", "") ?: ""
+            if (raw.isNotBlank()) {
+                runCatching {
+                    val array = JSONArray(raw)
+                    for (i in 0 until array.length()) add(array.optString(i))
+                }
+            }
+        }
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
+
+    LaunchedEffect(page) { prefs.edit().putInt("last_tab", page).apply() }
+    LaunchedEffect(query) { prefs.edit().putString("last_query", query).apply() }
+
+    fun appKey(app: AppItem): String = "${app.id}|${app.bundleId}"
+
+    fun cacheKey(target: Int): String =
+        "charts_v1_${target}_${chartCountry.ifBlank { appCountry.ifBlank { "us" } }.lowercase()}"
+
+    fun resolvedCountry(): String = chartCountry.ifBlank { appCountry.ifBlank { "us" } }
+
+    fun saveSearchHistory() {
+        prefs.edit().putString("search_history", JSONArray(searchHistory).toString()).apply()
+    }
+
+    fun recordSearch(term: String) {
+        searchHistory.removeAll { it.equals(term, ignoreCase = true) }
+        searchHistory.add(0, term)
+        while (searchHistory.size > 12) searchHistory.removeAt(searchHistory.lastIndex)
+        saveSearchHistory()
+    }
+
+    fun clearSearchHistory() {
+        searchHistory.clear()
+        saveSearchHistory()
+    }
+
+    fun buildSeeds(): String {
+        val array = JSONArray()
+        val seen = mutableSetOf<String>()
+        fun add(value: String) {
+            val term = value.trim()
+            if (term.length < 2 || array.length() >= 4) return
+            val key = term.lowercase()
+            if (seen.add(key)) array.put(term)
+        }
+        searchHistory.take(2).forEach(::add)
+        library.sortedByDescending { it.downloadedAt }.take(2).forEach { add(it.name) }
+        searchHistory.drop(2).forEach(::add)
+        library.sortedByDescending { it.downloadedAt }.drop(2).forEach { add(it.name) }
+        return array.toString()
+    }
+
+    fun saveAutoUpdateStatus() {
+        prefs.edit().putString("auto_update_status", JSONArray(autoUpdateStatus).toString()).apply()
+    }
+
+    fun addAutoUpdateStatus(line: String) {
+        autoUpdateStatus.add(0, line)
+        while (autoUpdateStatus.size > 12) autoUpdateStatus.removeAt(autoUpdateStatus.lastIndex)
+        saveAutoUpdateStatus()
+    }
+
+    suspend fun reloadAccountState() {
+        val infoJson = runCatching { withContext(Dispatchers.IO) { Mobile.accountInfo() } }.getOrNull()
+        if (!infoJson.isNullOrBlank()) {
+            val obj = runCatching { JSONObject(infoJson) }.getOrNull()
+            accountName = obj?.optString("name") ?: ""
+            accountEmail = obj?.optString("email") ?: ""
+        } else {
+            accountName = ""
+            accountEmail = ""
+        }
+
+        val accountsJson = runCatching { withContext(Dispatchers.IO) { Mobile.listAccounts() } }.getOrNull()
+        val parsedAccounts = ArrayList<SavedAccount>()
+        if (!accountsJson.isNullOrBlank()) {
+            runCatching {
+                val array = JSONArray(accountsJson)
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    parsedAccounts.add(
+                        SavedAccount(
+                            name = obj.optString("name"),
+                            email = obj.optString("email"),
+                            storeFront = obj.optString("storeFront"),
+                        )
+                    )
+                }
+            }
+        }
+        accounts.clear()
+        accounts.addAll(parsedAccounts)
+
+        val code = runCatching { withContext(Dispatchers.IO) { Mobile.countryCode() } }.getOrNull()
+        if (!code.isNullOrBlank() && code.length == 2) {
+            appCountry = code.lowercase()
+            prefs.edit().putString("app_country", appCountry).apply()
+        }
+    }
+
     fun refreshAccount() {
+        scope.launch { reloadAccountState() }
+    }
+
+    fun refreshLatestVersions() {
+        val snapshot = library.filter { it.id > 0 }
+        if (snapshot.isEmpty()) return
+        val country = resolvedCountry()
         scope.launch {
-            val json = runCatching { withContext(Dispatchers.IO) { Mobile.accountInfo() } }.getOrNull()
-            if (!json.isNullOrBlank()) {
-                val obj = JSONObject(json)
-                accountName = obj.optString("name")
-                accountEmail = obj.optString("email")
+            val fetched = runCatching {
+                withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        snapshot.map { item ->
+                            async { item.id to fetchLatestAppVersion(item.id, item.bundleId, country) }
+                        }.awaitAll()
+                    }
+                }
+            }.getOrDefault(emptyList())
+            for ((id, version) in fetched) {
+                if (version.isNotBlank()) latestVersions[id] = version
             }
         }
     }
@@ -463,18 +618,251 @@ internal fun AppScreen(
             2 -> "games"
             else -> "browse"
         }
+        val seeds = buildSeeds()
+        val country = chartCountry
         scope.launch {
             val result = runCatching {
-                withContext(Dispatchers.IO) { Mobile.recommendations(key) }
+                withContext(Dispatchers.IO) { Mobile.recommendationsFor(key, country, seeds) }
             }
             result.onSuccess { json ->
-                shelvesByPage[target] = parseShelves(json)
+                val parsed = runCatching { parseShelves(json) }.getOrDefault(emptyList())
+                if (parsed.isNotEmpty()) {
+                    shelvesByPage[target] = parsed
+                    prefs.edit().putString(cacheKey(target), json).apply()
+                }
                 pageErrors.remove(target)
             }.onFailure {
                 pageErrors[target] = it.message ?: "Could not load App Store charts."
             }
             pageLoading[target] = false
         }
+    }
+
+    fun cancelActiveDownload() {
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { Mobile.cancelDownload() } }
+        }
+    }
+
+    fun removeQueued(app: AppItem) {
+        val removed = downloadQueue.removeAll { it.id == app.id && it.bundleId == app.bundleId }
+        if (removed) Toast.makeText(context, "${app.name} removed from the queue.", Toast.LENGTH_SHORT).show()
+    }
+
+    fun pumpDownloads() {
+        if (currentDownload != null) return
+        val next = downloadQueue.removeFirstOrNull() ?: return
+        currentDownload = next
+        lastDownloadAppId = next.id
+        progressDone = 0L
+        progressTotal = -1L
+        downloadMessage = "Starting download of ${next.name}..."
+        downloadError = false
+
+        scope.launch {
+            val listener = Progress { done, total ->
+                mainHandler.post {
+                    if (currentDownload?.id == next.id) {
+                        progressDone = done
+                        progressTotal = total
+                    }
+                }
+            }
+            val result = runCatching {
+                val path = withContext(Dispatchers.IO) {
+                    Mobile.download(next.id, next.bundleId, outputDir.absolutePath, true, listener)
+                }
+                val version = next.version.ifBlank {
+                    withContext(Dispatchers.IO) {
+                        fetchLatestAppVersion(next.id, next.bundleId, resolvedCountry())
+                    }
+                }
+                val namedApp = next.copy(version = version)
+                val outcome = withContext(Dispatchers.IO) {
+                    saveIpaToChosenFolder(context, prefs, File(path), ipaFileName(namedApp))
+                }
+                val size = withContext(Dispatchers.IO) {
+                    runCatching { File(path).length() }.getOrDefault(0L)
+                }
+                val pinned = library.firstOrNull { it.id == next.id }?.pinned == true
+                val item = LibraryItem(
+                    id = next.id,
+                    bundleId = next.bundleId,
+                    name = next.name,
+                    artistName = next.artistName,
+                    version = version,
+                    artworkUrl = next.artworkUrl,
+                    location = outcome.location,
+                    isUri = outcome.isUri,
+                    sizeBytes = size,
+                    downloadedAt = System.currentTimeMillis(),
+                    pinned = pinned,
+                )
+                Triple(item, outcome.error, path)
+            }
+            result.onSuccess { triple ->
+                val item = triple.first
+                val saveError = triple.second
+                library = library.filterNot { it.id == next.id || it.location == item.location } + item
+                saveLibrary(prefs, library)
+                lastFinished = item
+                lastDownloadAppId = next.id
+                if (saveError != null) {
+                    downloadMessage = saveError
+                    downloadError = true
+                    folderError = saveError
+                    notifyDownloadFinished(
+                        context,
+                        "Download finished",
+                        "${next.name} is saved in app storage. $saveError",
+                        item,
+                    )
+                } else {
+                    downloadMessage = "Saved ${next.name}."
+                    downloadError = false
+                    notifyDownloadFinished(
+                        context,
+                        "Download finished",
+                        "${next.name} is ready. Tap to open IPA Tool.",
+                        item,
+                    )
+                }
+                refreshLatestVersions()
+            }.onFailure { error ->
+                lastDownloadAppId = next.id
+                val raw = error.message ?: "Download failed."
+                val canceled = raw.contains("cancel", ignoreCase = true)
+                downloadMessage = if (canceled) "Download canceled." else raw
+                downloadError = !canceled
+            }
+            currentDownload = null
+            pumpDownloads()
+        }
+    }
+
+    fun enqueueDownload(app: AppItem) {
+        if (accountEmail.isEmpty()) {
+            Toast.makeText(context, "Sign in first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (currentDownload?.id == app.id || downloadQueue.any { it.id == app.id }) return
+        downloadQueue.add(app)
+        pumpDownloads()
+    }
+
+    fun togglePin(item: LibraryItem) {
+        library = library.map {
+            if (it.key == item.key) it.copy(pinned = !it.pinned) else it
+        }
+        saveLibrary(prefs, library)
+    }
+
+    fun deleteLibraryItems(items: List<LibraryItem>) {
+        if (items.isEmpty()) return
+        val keys = items.map { it.key }.toSet()
+        val removed = items.filter { deleteLibraryItem(context, it) }
+        val removedKeys = removed.map { it.key }.toSet()
+        library = library.filterNot { it.key in removedKeys }
+        saveLibrary(prefs, library)
+        refreshLatestVersions()
+        val failed = keys.size - removedKeys.size
+        val message = if (failed > 0) {
+            "Deleted ${removed.size} file(s). $failed file(s) could not be deleted."
+        } else {
+            "Deleted ${removed.size} file(s)."
+        }
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
+
+    fun redownload(item: LibraryItem) {
+        if (item.id <= 0) return
+        scope.launch {
+            val country = resolvedCountry()
+            val discovered = withContext(Dispatchers.IO) {
+                fetchLatestAppVersion(item.id, item.bundleId, country)
+            }
+            val version = discovered.ifBlank { latestVersions[item.id] ?: item.version }
+            val app = item.toAppItem().copy(version = version)
+            if (currentDownload?.id == app.id || downloadQueue.any { it.id == app.id }) {
+                Toast.makeText(context, "${item.name} is already downloading.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            enqueueDownload(app)
+            Toast.makeText(context, "${item.name} added to the download queue.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun openApp(app: AppItem) {
+        selectedApp = app
+        if (currentDownload?.id != app.id) {
+            lastDownloadAppId = -1L
+            downloadMessage = ""
+            downloadError = false
+        }
+    }
+
+    fun getLicense(app: AppItem) {
+        if (accountEmail.isEmpty()) {
+            Toast.makeText(context, "Sign in first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val key = appKey(app)
+        if (licenseBusy[key] == true) return
+        licenseBusy[key] = true
+        licenseResults[key] = "" to false
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { Mobile.getLicense(app.id, app.bundleId) }
+            }
+            result.onSuccess {
+                licenseResults[key] = "License added. You can download this app now." to false
+            }.onFailure {
+                licenseResults[key] = (it.message ?: "Could not get a free license.") to true
+            }
+            licenseBusy[key] = false
+        }
+    }
+
+    fun search(termOverride: String? = null) {
+        val term = (termOverride ?: query).trim()
+        if (term.isEmpty() || searching) return
+        if (accountEmail.isEmpty()) {
+            Toast.makeText(context, "Sign in first to search the App Store.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        query = term
+        searching = true
+        searchActive = true
+        searchError = false
+        searchMessage = "Searching..."
+        recordSearch(term)
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { Mobile.search(term, 15) }
+            }
+            result.onSuccess { json ->
+                val array = JSONArray(json)
+                results.clear()
+                for (i in 0 until array.length()) {
+                    results.add(parseApp(array.getJSONObject(i)))
+                }
+                searchMessage = if (results.isEmpty()) "No apps found." else "${results.size} apps found."
+                searchError = false
+            }.onFailure {
+                results.clear()
+                searchMessage = it.message ?: "Search failed."
+                searchError = true
+            }
+            searching = false
+        }
+    }
+
+    fun clearSearch() {
+        query = ""
+        searchActive = false
+        searchMessage = ""
+        searchError = false
+        results.clear()
     }
 
     fun checkForUpdates(silent: Boolean) {
@@ -541,30 +929,161 @@ internal fun AppScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (initError == null) {
-            refreshAccount()
-            checkForUpdates(silent = true)
+    fun runAutoUpdate(manual: Boolean) {
+        if (autoUpdateChecking) return
+        if (!manual && !autoUpdateEnabled) return
+        val checkOnly = !autoUpdateEnabled
+        if (!checkOnly && !autoUpdateAllowMobile && !isOnWifi(context)) {
+            addAutoUpdateStatus("Waiting for Wi-Fi. Auto-updates download only on Wi-Fi.")
+            return
+        }
+        val snapshot = library.filter { it.id > 0 }
+        autoUpdateChecking = true
+        scope.launch {
+            val started = System.currentTimeMillis()
+            if (snapshot.isEmpty()) {
+                autoUpdateLastCheck = started
+                prefs.edit().putLong("auto_update_last_check", started).apply()
+                addAutoUpdateStatus("No downloaded apps to check.")
+                autoUpdateChecking = false
+                return@launch
+            }
+            val country = resolvedCountry()
+            var found = 0
+            var downloaded = 0
+            var failed = 0
+            for (item in snapshot) {
+                val latest = runCatching {
+                    withContext(Dispatchers.IO) { fetchLatestAppVersion(item.id, item.bundleId, country) }
+                }.getOrNull() ?: ""
+                if (latest.isBlank()) {
+                    failed++
+                    addAutoUpdateStatus("${item.name}: could not check the App Store version.")
+                    continue
+                }
+                latestVersions[item.id] = latest
+                if (!isVersionNewer(latest, item.version)) continue
+                found++
+                if (checkOnly) {
+                    addAutoUpdateStatus("Update available: ${item.name} v$latest (auto-update is off).")
+                    continue
+                }
+                addAutoUpdateStatus("Downloading update for ${item.name} to v$latest...")
+                val result = runCatching {
+                    val updatedApp = item.toAppItem().copy(version = latest)
+                    val path = withContext(Dispatchers.IO) {
+                        Mobile.download(item.id, item.bundleId, outputDir.absolutePath, true, null)
+                    }
+                    val outcome = withContext(Dispatchers.IO) {
+                        saveIpaToChosenFolder(context, prefs, File(path), ipaFileName(updatedApp))
+                    }
+                    val size = withContext(Dispatchers.IO) {
+                        runCatching { File(path).length() }.getOrDefault(item.sizeBytes)
+                    }
+                    val updated = item.copy(
+                        version = latest,
+                        location = outcome.location,
+                        isUri = outcome.isUri,
+                        sizeBytes = size,
+                        downloadedAt = System.currentTimeMillis(),
+                    )
+                    Triple(updated, outcome.error, path)
+                }
+                result.onSuccess { triple ->
+                    val updated = triple.first
+                    val saveError = triple.second
+                    library = library.filterNot { it.id == item.id || it.location == updated.location } + updated
+                    saveLibrary(prefs, library)
+                    lastFinished = updated
+                    downloaded++
+                    if (saveError != null) {
+                        folderError = saveError
+                        addAutoUpdateStatus("Updated ${item.name} to v$latest, but the chosen folder failed: $saveError")
+                        notifyDownloadFinished(
+                            context,
+                            "Auto-update finished",
+                            "${item.name} updated to v$latest in app storage. $saveError",
+                            updated,
+                        )
+                    } else {
+                        addAutoUpdateStatus("Updated ${item.name} to v$latest.")
+                        notifyDownloadFinished(
+                            context,
+                            "Auto-update finished",
+                            "${item.name} updated to v$latest.",
+                            updated,
+                        )
+                    }
+                }.onFailure { error ->
+                    failed++
+                    val raw = error.message ?: "download failed"
+                    addAutoUpdateStatus("Could not update ${item.name}: $raw")
+                    notifyDownloadFinished(context, "Auto-update failed", "${item.name}: $raw", null)
+                }
+            }
+            autoUpdateLastCheck = System.currentTimeMillis()
+            prefs.edit().putLong("auto_update_last_check", autoUpdateLastCheck).apply()
+            val summary = when {
+                found == 0 && failed == 0 -> "Library is up to date."
+                checkOnly -> "Check complete. $found update(s) available."
+                else -> "Check complete. $found update(s), $downloaded downloaded, $failed failed."
+            }
+            addAutoUpdateStatus(summary)
+            autoUpdateChecking = false
+            refreshLatestVersions()
         }
     }
 
-    LaunchedEffect(page, showSettings) {
-        if (initError == null && !showSettings && !shelvesByPage.containsKey(page) &&
-            pageErrors[page] == null && pageLoading[page] != true
-        ) {
-            loadRecommendations(page)
+    fun chooseFolder(uri: Uri) {
+        val saved = persistSaveFolder(context, prefs, uri)
+        if (saved == null) {
+            saveFolder = currentSaveFolder(prefs)
+            folderError = "Could not get write access to that folder. Pick another folder."
+            return
+        }
+        val probeError = runCatching {
+            val resolver = context.contentResolver
+            val treeId = DocumentsContract.getTreeDocumentId(uri)
+            val parentDoc = DocumentsContract.buildDocumentUriUsingTree(uri, treeId)
+            val probe = DocumentsContract.createDocument(
+                resolver,
+                parentDoc,
+                "application/octet-stream",
+                "ipatool_write_test.tmp",
+            ) ?: throw IOException("The folder did not allow a new file.")
+            runCatching { DocumentsContract.deleteDocument(resolver, probe) }
+        }.exceptionOrNull()
+        if (probeError != null) {
+            clearSaveFolder(prefs)
+            saveFolder = currentSaveFolder(prefs)
+            folderError = "Could not write to this folder: ${probeError.message ?: "permission denied"}. Pick another folder."
+        } else {
+            saveFolder = saved
+            folderError = ""
+            Toast.makeText(context, "New downloads will be saved in ${saved.name}.", Toast.LENGTH_SHORT).show()
         }
     }
 
-    fun openSettings(tab: Int) {
-        settingsTab = tab
-        showSettings = true
+    fun useDefaultFolder() {
+        clearSaveFolder(prefs)
+        saveFolder = currentSaveFolder(prefs)
+        folderError = ""
     }
 
     fun signIn() {
         if (authBusy) return
+        if (email.isBlank() || password.isBlank()) {
+            authMessage = "Enter your Apple ID and password."
+            authError = true
+            return
+        }
         authBusy = true
-        authMessage = "Signing in. The first sign-in can take several minutes while Apple's signing runtime downloads."
+        authError = false
+        authMessage = if (needs2fa) {
+            "Checking the 2FA code..."
+        } else {
+            "Signing in. The first sign-in can take several minutes while Apple's signing runtime downloads."
+        }
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) { Mobile.login(email.trim(), password, authCode.trim()) }
@@ -573,195 +1092,411 @@ internal fun AppScreen(
                 val obj = JSONObject(json)
                 if (obj.optString("status") == "2fa_required") {
                     needs2fa = true
-                    authMessage = "Enter the 6-digit code from your Apple device, then sign in again."
+                    authMessage = "Enter the 6-digit code from your Apple device, then tap Verify code."
+                    authError = false
                 } else {
-                    val account = obj.optJSONObject("account")
-                    accountName = account?.optString("name") ?: ""
-                    accountEmail = account?.optString("email") ?: ""
                     needs2fa = false
                     authCode = ""
                     password = ""
-                    authMessage = "Signed in. Your Apple ID stays saved on this phone."
-                    // Charts use the account's App Store country. Load again.
+                    showAddAccount = false
+                    reloadAccountState()
+                    authMessage = "Signed in. ${accountEmail.ifBlank { email.trim() }} is saved on this phone."
+                    authError = false
+                    results.clear()
+                    searchActive = false
+                    searchMessage = ""
+                    searchError = false
                     shelvesByPage.clear()
                     pageErrors.clear()
                     loadRecommendations(page)
+                    refreshLatestVersions()
                 }
             }.onFailure {
                 authMessage = it.message ?: "Sign-in failed."
+                authError = true
             }
             authBusy = false
         }
     }
 
     fun signOut() {
+        if (authBusy) return
+        authBusy = true
         scope.launch {
+            runCatching { withContext(Dispatchers.IO) { Mobile.cancelDownload() } }
             runCatching { withContext(Dispatchers.IO) { Mobile.logout() } }
+            downloadQueue.clear()
+            currentDownload = null
             accountName = ""
             accountEmail = ""
             results.clear()
             searchActive = false
             searchMessage = ""
+            searchError = false
             selectedApp = null
-            downloadedId = -1L
-            downloadedPath = ""
+            lastFinished = null
+            showAddAccount = false
             downloadMessage = ""
-            downloadTargetId = -1L
-            authMessage = "Signed out."
+            downloadError = false
+            authMessage = "Signed out. Downloaded .ipa files stay in your library."
+            authError = false
+            reloadAccountState()
             shelvesByPage.clear()
+            pageErrors.clear()
+            loadRecommendations(page)
+            authBusy = false
+        }
+    }
+
+    fun switchAccount(targetEmail: String) {
+        if (authBusy) return
+        authBusy = true
+        authMessage = "Switching Apple ID..."
+        authError = false
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { Mobile.switchAccount(targetEmail) }
+            }
+            result.onSuccess {
+                reloadAccountState()
+                authMessage = "Switched to ${accountEmail.ifBlank { targetEmail }}."
+                authError = false
+                showAddAccount = false
+                shelvesByPage.clear()
+                pageErrors.clear()
+                loadRecommendations(page)
+                refreshLatestVersions()
+            }.onFailure {
+                authMessage = it.message ?: "Could not switch Apple ID."
+                authError = true
+            }
+            authBusy = false
+        }
+    }
+
+    fun removeAccount(targetEmail: String) {
+        if (authBusy) return
+        val wasActive = targetEmail.equals(accountEmail, ignoreCase = true)
+        authBusy = true
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { Mobile.removeAccount(targetEmail) }
+            }
+            result.onSuccess {
+                reloadAccountState()
+                authMessage = "Removed saved Apple ID $targetEmail."
+                authError = false
+                if (wasActive) {
+                    selectedApp = null
+                    results.clear()
+                    searchActive = false
+                    shelvesByPage.clear()
+                    pageErrors.clear()
+                    loadRecommendations(page)
+                }
+            }.onFailure {
+                authMessage = it.message ?: "Could not remove the Apple ID."
+                authError = true
+            }
+            authBusy = false
+        }
+    }
+
+    // Load the saved library and scan the default download folder once.
+    LaunchedEffect(Unit) {
+        if (initError == null) {
+            val scanned = scanDefaultDownloads(context, outputDir, library)
+            if (scanned.isNotEmpty()) {
+                library = library + scanned
+                saveLibrary(prefs, library)
+            }
+            refreshAccount()
+            refreshLatestVersions()
+            checkForUpdates(silent = true)
+            if (autoUpdateEnabled) runAutoUpdate(manual = false)
+        }
+    }
+
+    LaunchedEffect(chartCountry, appCountry) {
+        if (initError == null) {
+            for (target in 0..2) {
+                val raw = prefs.getString(cacheKey(target), null)
+                if (!raw.isNullOrBlank()) {
+                    runCatching { parseShelves(raw) }.getOrNull()?.let {
+                        if (it.isNotEmpty() && pageLoading[target] != true) shelvesByPage[target] = it
+                    }
+                }
+            }
             pageErrors.clear()
             loadRecommendations(page)
         }
     }
 
-    fun search() {
-        val term = query.trim()
-        if (term.isEmpty() || searching || accountEmail.isEmpty()) return
-        searching = true
-        searchActive = true
-        searchMessage = "Searching..."
-        scope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) { Mobile.search(term, 15) }
+    LaunchedEffect(pendingShortcut) {
+        when (pendingShortcut) {
+            "search" -> {
+                page = 0
+                showSettings = false
+                selectedApp = null
+                focusSearchTick++
+                onShortcutHandled()
             }
-            result.onSuccess { json ->
-                val array = JSONArray(json)
-                results.clear()
-                for (i in 0 until array.length()) {
-                    results.add(parseApp(array.getJSONObject(i)))
-                }
-                searchMessage = if (results.isEmpty()) "No apps found." else "${results.size} apps found."
-            }.onFailure {
-                results.clear()
-                searchMessage = it.message ?: "Search failed."
+
+            "library" -> {
+                page = 3
+                showSettings = false
+                selectedApp = null
+                onShortcutHandled()
             }
-            searching = false
         }
     }
 
-    fun clearSearch() {
-        query = ""
-        searchActive = false
-        searchMessage = ""
-        results.clear()
-    }
-
-    fun download(app: AppItem) {
-        if (downloadingId >= 0) return
-        downloadingId = app.id
-        downloadTargetId = app.id
-        progressDone = 0
-        progressTotal = -1
-        downloadedId = -1L
-        downloadedPath = ""
-        downloadMessage = "Starting download of ${app.name}..."
-        scope.launch {
-            val listener = Progress { done, total ->
-                mainHandler.post {
-                    progressDone = done
-                    progressTotal = total
-                }
-            }
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    Mobile.download(app.id, app.bundleId, outputDir.absolutePath, acquireLicense, listener)
-                }
-            }
-            result.onSuccess { path ->
-                downloadedId = app.id
-                downloadedPath = path
-                downloadMessage = "Saved ${app.name}."
-            }.onFailure {
-                downloadMessage = it.message ?: "Download failed."
-            }
-            downloadingId = -1L
+    LaunchedEffect(page, showSettings, selectedApp) {
+        if (initError == null && selectedApp == null && !showSettings &&
+            shelvesByPage[page] == null && pageErrors[page] == null && pageLoading[page] != true
+        ) {
+            loadRecommendations(page)
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    LaunchedEffect(autoUpdateEnabled) {
+        if (autoUpdateEnabled) {
+            while (true) {
+                delay(6L * 60L * 60L * 1000L)
+                runAutoUpdate(manual = false)
+            }
+        }
+    }
+
+    fun changePage(target: Int) {
+        page = target
+    }
+
+    fun openSettings(tab: Int) {
+        settingsTab = tab
+        showSettings = true
+    }
+
+    BackHandler(enabled = selectedApp != null || showSettings) {
         when {
-            initError != null -> InitError(initError, Modifier.statusBarsPadding())
+            selectedApp != null -> selectedApp = null
+            showSettings -> showSettings = false
+        }
+    }
 
-            showSettings -> SettingsScreen(
-                tab = settingsTab,
-                onTabChange = { settingsTab = it },
-                onClose = { showSettings = false },
+    val selectedAppSafe = selectedApp
+    val savedForSelected = selectedAppSafe?.let { app ->
+        library.firstOrNull {
+            (app.id > 0 && it.id == app.id) ||
+                (app.bundleId.isNotBlank() && it.bundleId == app.bundleId) ||
+                (app.id == 0L && it.name.equals(app.name, ignoreCase = true))
+        }
+    }
+
+    when {
+        initError != null -> InitError(initError, Modifier.fillMaxSize().statusBarsPadding())
+
+        selectedAppSafe != null -> {
+            val key = appKey(selectedAppSafe)
+            val isDownloading = currentDownload?.id == selectedAppSafe.id
+            val isQueued = downloadQueue.any { it.id == selectedAppSafe.id && it.bundleId == selectedAppSafe.bundleId }
+            AppPage(
+                app = selectedAppSafe,
+                country = resolvedCountry(),
                 signedIn = accountEmail.isNotEmpty(),
-                accountName = accountName,
-                accountEmail = accountEmail,
-                email = email,
-                onEmailChange = { email = it },
-                password = password,
-                onPasswordChange = { password = it },
-                authCode = authCode,
-                onAuthCodeChange = { authCode = it.filter { ch -> ch.isDigit() }.take(6) },
-                needs2fa = needs2fa,
-                authBusy = authBusy,
-                authMessage = authMessage,
-                onSignIn = { signIn() },
-                onSignOut = { signOut() },
-                dynamicColor = dynamicColor,
-                onDynamicColorChange = onDynamicColorChange,
-                versionName = versionName,
-                updateAvailable = updateAvailable,
-                updateChecking = updateChecking,
-                updateDownloading = updateDownloading,
-                updateProgressDone = updateProgressDone,
-                updateProgressTotal = updateProgressTotal,
-                updateReady = updateReadyPath.isNotEmpty(),
-                updateMessage = updateMessage,
-                onCheckUpdate = { checkForUpdates(silent = false) },
-                onDownloadUpdate = { startUpdateDownload() },
-                onInstallUpdate = { startUpdateInstall() },
+                savedItem = savedForSelected,
+                downloading = isDownloading,
+                queued = isQueued,
+                progressDone = if (isDownloading) progressDone else 0L,
+                progressTotal = if (isDownloading) progressTotal else -1L,
+                canCancel = isDownloading,
+                downloadMessage = if (lastDownloadAppId == selectedAppSafe.id) downloadMessage else "",
+                downloadError = downloadError,
+                licenseBusy = licenseBusy[key] == true,
+                licenseMessage = licenseResults[key]?.first ?: "",
+                licenseError = licenseResults[key]?.second ?: false,
+                wideScreen = wideScreen,
+                onBack = { selectedApp = null },
+                onDownload = { enqueueDownload(selectedAppSafe) },
+                onCancelDownload = { cancelActiveDownload() },
+                onCancelQueued = { removeQueued(selectedAppSafe) },
+                onGetLicense = { getLicense(selectedAppSafe) },
+                onSend = { item -> sendLibraryItem(context, item) },
+                onPinToggle = { savedForSelected?.let { togglePin(it) } },
+                onOpenAccount = {
+                    selectedApp = null
+                    openSettings(1)
+                },
             )
+        }
 
-            page == 0 -> BrowsePage(
-                signedIn = accountEmail.isNotEmpty(),
-                query = query,
-                onQueryChange = { value ->
-                    query = value
-                    if (value.isBlank()) {
-                        searchActive = false
-                        searchMessage = ""
-                        results.clear()
+        showSettings -> SettingsScreen(
+            tab = settingsTab,
+            onTabChange = { settingsTab = it },
+            onClose = { showSettings = false },
+            themeMode = themeMode,
+            onThemeModeChange = onThemeModeChange,
+            dynamicColor = dynamicColor,
+            onDynamicColorChange = onDynamicColorChange,
+            saveFolder = saveFolder,
+            folderError = folderError,
+            onChooseFolder = { uri -> chooseFolder(uri) },
+            onUseDefaultFolder = { useDefaultFolder() },
+            chartCountry = chartCountry,
+            appCountry = appCountry,
+            onChartCountryChange = { code ->
+                chartCountry = code
+                prefs.edit().putString("chart_country", code).apply()
+            },
+            versionName = versionName,
+            updateAvailable = updateAvailable,
+            updateChecking = updateChecking,
+            updateDownloading = updateDownloading,
+            updateProgressDone = updateProgressDone,
+            updateProgressTotal = updateProgressTotal,
+            updateReady = updateReadyPath.isNotEmpty(),
+            updateMessage = updateMessage,
+            onCheckUpdate = { checkForUpdates(silent = false) },
+            onDownloadUpdate = { startUpdateDownload() },
+            onInstallUpdate = { startUpdateInstall() },
+            signedIn = accountEmail.isNotEmpty(),
+            accountName = accountName,
+            accountEmail = accountEmail,
+            accounts = accounts,
+            onSwitchAccount = { target -> switchAccount(target) },
+            onRemoveAccount = { target -> removeAccount(target) },
+            showAddAccount = showAddAccount,
+            onShowAddAccountChange = { showAddAccount = it },
+            email = email,
+            onEmailChange = { email = it },
+            password = password,
+            onPasswordChange = { password = it },
+            authCode = authCode,
+            onAuthCodeChange = { authCode = it.filter { ch -> ch.isDigit() }.take(6) },
+            needs2fa = needs2fa,
+            authBusy = authBusy,
+            authMessage = authMessage,
+            authError = authError,
+            onSignIn = { signIn() },
+            onSignOut = { signOut() },
+            autoUpdateEnabled = autoUpdateEnabled,
+            onAutoUpdateEnabledChange = { enabled ->
+                autoUpdateEnabled = enabled
+                prefs.edit().putBoolean("auto_update_enabled", enabled).apply()
+                if (enabled) runAutoUpdate(manual = false)
+            },
+            autoUpdateAllowMobile = autoUpdateAllowMobile,
+            onAutoUpdateAllowMobileChange = { allowed ->
+                autoUpdateAllowMobile = allowed
+                prefs.edit().putBoolean("auto_update_mobile", allowed).apply()
+            },
+            autoUpdateChecking = autoUpdateChecking,
+            autoUpdateLastCheck = autoUpdateLastCheck,
+            autoUpdateStatus = autoUpdateStatus.toList(),
+            onAutoUpdateNow = { runAutoUpdate(manual = true) },
+        )
+
+        else -> Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            AnimatedContent(
+                targetState = page,
+                modifier = if (wideScreen) {
+                    Modifier.fillMaxSize().padding(start = 100.dp)
+                } else {
+                    Modifier.fillMaxSize()
+                },
+                transitionSpec = {
+                    if (targetState > initialState) {
+                        (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 10 }) togetherWith
+                            (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 10 })
+                    } else {
+                        (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { -it / 10 }) togetherWith
+                            (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { it / 10 })
                     }
                 },
-                searching = searching,
-                searchActive = searchActive,
-                searchMessage = searchMessage,
-                onSearch = { search() },
-                onClearSearch = { clearSearch() },
-                onOpenAccount = { openSettings(1) },
-                shelves = shelvesByPage[0],
-                loading = pageLoading[0] == true,
-                error = pageErrors[0],
-                onRetry = {
-                    pageErrors.remove(0)
-                    loadRecommendations(0)
-                },
-                results = results,
-                onAppClick = { selectedApp = it },
-            )
+                label = "mainPages",
+            ) { currentPage ->
+                when (currentPage) {
+                    0 -> BrowsePage(
+                        signedIn = accountEmail.isNotEmpty(),
+                        query = query,
+                        onQueryChange = { value ->
+                            query = value
+                            if (value.isBlank()) {
+                                searchActive = false
+                                searchMessage = ""
+                                searchError = false
+                                results.clear()
+                            }
+                        },
+                        searching = searching,
+                        searchActive = searchActive,
+                        searchMessage = searchMessage,
+                        searchError = searchError,
+                        onSearch = { term -> search(term) },
+                        onClearSearch = { clearSearch() },
+                        onOpenAccount = { openSettings(1) },
+                        shelves = shelvesByPage[0],
+                        loading = pageLoading[0] == true,
+                        error = pageErrors[0],
+                        onRetry = {
+                            pageErrors.remove(0)
+                            loadRecommendations(0)
+                        },
+                        onRefresh = { loadRecommendations(0) },
+                        results = results,
+                        onAppClick = { openApp(it) },
+                        history = searchHistory.toList(),
+                        onClearHistory = { clearSearchHistory() },
+                        focusSearchTick = focusSearchTick,
+                    )
 
-            else -> ChartsPage(
-                title = if (page == 1) "Apps" else "Games",
-                subtitle = if (page == 1) {
-                    "The top apps the App Store recommends right now."
-                } else {
-                    "The top games the App Store recommends right now."
-                },
-                shelves = shelvesByPage[page],
-                loading = pageLoading[page] == true,
-                error = pageErrors[page],
-                onRetry = {
-                    pageErrors.remove(page)
-                    loadRecommendations(page)
-                },
-                onAppClick = { selectedApp = it },
-            )
-        }
+                    3 -> LibraryPage(
+                        items = library,
+                        latestVersions = latestVersions,
+                        query = libraryQuery,
+                        onQueryChange = { libraryQuery = it },
+                        wideScreen = wideScreen,
+                        onOpenItem = { item -> openApp(item.toAppItem()) },
+                        onPinToggle = { item -> togglePin(item) },
+                        onRedownload = { item -> redownload(item) },
+                        onSend = { item -> sendLibraryItem(context, item) },
+                        onSendSelected = { items -> sendLibraryItems(context, items) },
+                        onDeleteSelected = { items -> deleteLibraryItems(items) },
+                        onExport = { items ->
+                            shareText(context, "IPA Tool library", exportLibraryText(items))
+                        },
+                    )
 
-        if (initError == null && !showSettings) {
+                    else -> ChartsPage(
+                        title = if (currentPage == 1) "Apps" else "Games",
+                        subtitle = if (currentPage == 1) {
+                            "Top charts and categories for apps, mixed with picks for you."
+                        } else {
+                            "Top charts and categories for games, mixed with picks for you."
+                        },
+                        shelves = shelvesByPage[currentPage],
+                        loading = pageLoading[currentPage] == true,
+                        error = pageErrors[currentPage],
+                        onRetry = {
+                            pageErrors.remove(currentPage)
+                            loadRecommendations(currentPage)
+                        },
+                        onRefresh = { loadRecommendations(currentPage) },
+                        onAppClick = { openApp(it) },
+                    )
+                }
+            }
+
+            if (wideScreen) {
+                SideNavBar(
+                    page = page,
+                    onPageChange = { changePage(it) },
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 12.dp),
+                )
+            }
+
             ProfileButton(
                 email = accountEmail,
                 name = accountName,
@@ -773,37 +1508,160 @@ internal fun AppScreen(
                     .padding(top = 12.dp, end = 16.dp),
             )
 
-            FloatingBottomBar(
-                page = page,
-                onPageChange = { page = it },
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-            )
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AnimatedVisibility(visible = lastFinished != null) {
+                    val finished = lastFinished
+                    if (finished != null) {
+                        FinishedBanner(
+                            item = finished,
+                            onSend = { sendLibraryItem(context, finished) },
+                            onDismiss = { lastFinished = null },
+                        )
+                    }
+                }
+                val active = currentDownload
+                if (active != null) {
+                    QueueBanner(
+                        app = active,
+                        queuedCount = downloadQueue.size,
+                        done = progressDone,
+                        total = progressTotal,
+                        onCancel = { cancelActiveDownload() },
+                    )
+                }
+                if (!wideScreen) {
+                    FloatingBottomBar(
+                        page = page,
+                        onPageChange = { changePage(it) },
+                    )
+                }
+            }
         }
     }
+}
 
-    selectedApp?.let { app ->
-        AppDetailsSheet(
-            app = app,
-            signedIn = accountEmail.isNotEmpty(),
-            acquireLicense = acquireLicense,
-            onAcquireLicenseChange = { acquireLicense = it },
-            downloadingId = downloadingId,
-            downloadTargetId = downloadTargetId,
-            progressDone = progressDone,
-            progressTotal = progressTotal,
-            downloadedId = downloadedId,
-            downloadedPath = downloadedPath,
-            downloadMessage = downloadMessage,
-            onDownload = { download(app) },
-            onSend = { path -> sendIpa(context, path) },
-            onOpenAccount = {
-                selectedApp = null
-                openSettings(1)
-            },
-            onDismiss = { selectedApp = null },
-        )
+@Composable
+private fun QueueBanner(
+    app: AppItem,
+    queuedCount: Int,
+    done: Long,
+    total: Long,
+    onCancel: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Downloading ${app.name}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val detail = buildString {
+                        if (total > 0) {
+                            append("${formatBytes(done)} / ${formatBytes(total)}")
+                        } else if (done > 0) {
+                            append("${formatBytes(done)} downloaded")
+                        } else {
+                            append("Starting...")
+                        }
+                        if (queuedCount > 0) append(" · $queuedCount in queue")
+                    }
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = onCancel) {
+                    Text("Cancel")
+                }
+            }
+            if (total > 0) {
+                val fraction = (done.toFloat() / total).coerceIn(0f, 1f)
+                LinearWavyProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+                )
+            } else {
+                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth().padding(end = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinishedBanner(
+    item: LibraryItem,
+    onSend: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Download finished",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilledTonalButton(onClick = onSend) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_send),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Send to iDroid")
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_close),
+                    contentDescription = "Dismiss download banner",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }
