@@ -60,13 +60,13 @@ jobs:
           TAG="${{ github.ref_name }}"
           case "$TAG" in
             v*) ;;
-            *) TAG=v0.4.0 ;;
+            *) TAG=v0.5.0 ;;
           esac
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" "$APK" \
-              --title "IPA Tool $TAG" \
-              --notes "v0.4.0: readable dark mode colors, fixed free license purchase runtime error, chooser for the IPA save folder, new adaptive and monochrome app logo, personal For you and category rows, animated tab switching, better app card padding, full App Store style app page with screenshots and What's New, Library page with search and multi-select, App Store country picker, pull to refresh with copyable errors, download notifications with Send to iDroid, remembered tab and search text, downloaded and update badges, chart cache, System/Light/Dark theme, download queue with cancel, search history, multiple saved Apple IDs, pinned apps, launcher shortcuts, big-screen layout, screen reader labels, and Auto-update settings."
+              --title "IPA Store $TAG" \
+              --notes "v0.5.0: renamed to IPA Store, moved update checks to skoped/ipa-store, retries free-license purchase after an expired password token, smoother bottom tab animations, and smaller launcher artwork that fits every icon mask."
           else
             gh release upload "$TAG" "$APK" --clobber
           fi
