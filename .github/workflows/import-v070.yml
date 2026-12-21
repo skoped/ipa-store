@@ -1,0 +1,27 @@
+name: Import v0.7.0 source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Import files
+        run: |
+          curl -fsSL --max-time 120 'https://tmpfiles.org/dl/1797812889.5d233b48333eba67/wUAHhabRwuUv/ipa-store-v070-src.tgz' -o /tmp/files.tgz
+          echo 'b852691bed4affa62090472bc929759f69137690bfd3c6f41c8ea109f38a5120  /tmp/files.tgz' | sha256sum -c -
+          tar xzf /tmp/files.tgz -C .
+          git config user.name 'skoped'
+          git config user.email 'thomas2011jacob@gmail.com'
+          git add android
+          git commit -m 'Import IPA Store 0.7.0 source [skip ci]'
+          git push origin HEAD:main
