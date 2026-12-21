@@ -16,14 +16,11 @@ jobs:
       - name: Assemble files
         run: |
           set -e
-          test -f .work/os-part1.kt || exit 0
+          if [ ! -f .work/os-part1.kt ]; then echo "parts already imported"; exit 0; fi
           cat .work/os-part1.kt .work/os-part2.kt .work/os-part3.kt .work/os-part4.kt .work/os-part5.kt > android/app/src/main/java/com/ipatool/gui/OpenSourcePage.kt
-          python3 - <<'PY'
-p = 'android/app/src/main/java/com/ipatool/gui/MainActivity.kt'
-s = open(p).read().replace('?: "0.7.0"', '?: "0.8.0"')
-open(p, 'w').write(s)
-PY
+          sed -i 's/?: "0.7.0"/?: "0.8.0"/' android/app/src/main/java/com/ipatool/gui/MainActivity.kt
           rm -f .work/os-part1.kt .work/os-part2.kt .work/os-part3.kt .work/os-part4.kt .work/os-part5.kt
+          wc -c android/app/src/main/java/com/ipatool/gui/OpenSourcePage.kt
           git config user.name "skoped"
           git config user.email "128744430+skoped@users.noreply.github.com"
           git add -A

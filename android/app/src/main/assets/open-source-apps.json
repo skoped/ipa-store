@@ -5,23 +5,9 @@
     "description": "Run virtual machines on iPhone and iPad.",
     "repo": "utmapp/UTM",
     "license": "Apache-2.0",
-    "asset": "UTM.ipa"
-  },
-  {
-    "name": "Delta",
-    "developer": "Riley Testut",
-    "description": "Classic game emulator for iPhone and iPad.",
-    "repo": "rileytestut/Delta",
-    "license": "AGPL-3.0",
-    "asset": "Delta_1_6.ipa"
-  },
-  {
-    "name": "PPSSPP",
-    "developer": "Henrik Rydgård",
-    "description": "PlayStation Portable emulator.",
-    "repo": "hrydgard/ppsspp",
-    "license": "GPL-2.0-or-later",
-    "asset": "PPSSPP-iOS-v2.0.1.ipa"
+    "asset": "UTM.ipa",
+    "type": "app",
+    "genre": "Emulators"
   },
   {
     "name": "iSH",
@@ -29,15 +15,9 @@
     "description": "Linux shell for iOS.",
     "repo": "ish-app/ish",
     "license": "GPL-3.0",
-    "asset": "iSH.ipa"
-  },
-  {
-    "name": "Provenance",
-    "developer": "Provenance Emu",
-    "description": "Multi-system emulator frontend for iOS and tvOS.",
-    "repo": "Provenance-Emu/Provenance",
-    "license": "GPL-3.0",
-    "asset": "Provenance-3.3.0-iOS.ipa"
+    "asset": "iSH.ipa",
+    "type": "app",
+    "genre": "Developer tools"
   },
   {
     "name": "SideStore",
@@ -45,6 +25,58 @@
     "description": "Open source on-device app installer.",
     "repo": "SideStore/SideStore",
     "license": "AGPL-3.0",
-    "asset": "SideStore.ipa"
+    "asset": "SideStore.ipa",
+    "type": "app",
+    "genre": "Utilities"
+  },
+  {
+    "name": "Delta",
+    "developer": "Riley Testut",
+    "description": "Classic game emulator for iPhone and iPad.",
+    "repo": "rileytestut/Delta",
+    "license": "AGPL-3.0",
+    "asset": "Delta_1_6.ipa",
+    "type": "game",
+    "genre": "Console emulators"
+  },
+  {
+    "name": "PPSSPP",
+    "developer": "Henrik Rydgård",
+    "description": "PlayStation Portable emulator.",
+    "repo": "hrydgard/ppsspp",
+    "license": "GPL-2.0-or-later",
+    "asset": "PPSSPP-iOS-v2.0.1.ipa",
+    "type": "game",
+    "genre": "Console emulators"
+  },
+  {
+    "name": "Provenance",
+    "developer": "Provenance Emu",
+    "description": "Multi-system emulator frontend for iOS and tvOS.",
+    "repo": "Provenance-Emu/Provenance",
+    "license": "GPL-3.0",
+    "asset": "Provenance-3.3.0-iOS.ipa",
+    "type": "game",
+    "genre": "Console emulators"
+  },
+  {
+    "name": "DolphiniOS",
+    "developer": "OatmealDome",
+    "description": "GameCube and Wii emulator for iPhone and iPad.",
+    "repo": "OatmealDome/dolphin-ios",
+    "license": "GPL-2.0-or-later",
+    "asset": "Non-Jailbroken.ipa",
+    "type": "game",
+    "genre": "Console emulators"
+  },
+  {
+    "name": "VCMI",
+    "developer": "VCMI Team",
+    "description": "Heroes of Might and Magic III engine. Bring your own game data.",
+    "repo": "vcmi/vcmi",
+    "license": "GPL-2.0-or-later",
+    "asset": "VCMI-iOS.ipa",
+    "type": "game",
+    "genre": "Strategy"
   }
 ]
