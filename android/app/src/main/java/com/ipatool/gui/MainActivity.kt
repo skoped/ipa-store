@@ -445,17 +445,22 @@ internal fun AppScreen(
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val pageStateHolder = rememberSaveableStateHolder()
+    val catalogRepository = remember { CatalogRepository() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val wideScreen = LocalConfiguration.current.screenWidthDp >= 700
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.6.0"
+        }.getOrNull() ?: "0.7.0"
     }
 
     var page by rememberSaveable {
-        mutableStateOf(if (appStoreEnabled) prefs.getInt("last_tab", 0).coerceIn(0, 4) else 4)
+        val stored = prefs.getInt("last_tab", 0)
+        val safe = if (stored == 2) 3 else stored.coerceIn(0, 4)
+        mutableStateOf(if (appStoreEnabled) safe else 4)
     }
+    var appGenre by rememberSaveable { mutableStateOf(APP_GENRES.first().id) }
+    var gameGenre by rememberSaveable { mutableStateOf(GAME_GENRES.first().id) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var settingsTab by rememberSaveable { mutableStateOf(0) }
     var query by rememberSaveable { mutableStateOf(prefs.getString("last_query", "") ?: "") }
@@ -1481,7 +1486,7 @@ internal fun AppScreen(
     }
 
     fun changePage(target: Int) {
-        page = target
+        page = if (target == 2) 3 else target
     }
 
     fun openSettings(tab: Int) {
@@ -1673,7 +1678,16 @@ internal fun AppScreen(
             ) { currentPage ->
                 pageStateHolder.SaveableStateProvider("page-$currentPage") {
                 when (currentPage) {
-                    0 -> BrowsePage(
+                    0, 1 -> CatalogScreen(
+                        title = if (currentPage == 0) "Apps" else "Games",
+                        kind = if (currentPage == 0) "apps" else "games",
+                        genres = if (currentPage == 0) APP_GENRES else GAME_GENRES,
+                        selectedGenre = if (currentPage == 0) appGenre else gameGenre,
+                        onGenreSelected = { id ->
+                            if (currentPage == 0) appGenre = id else gameGenre = id
+                        },
+                        country = resolvedCountry(),
+                        repository = catalogRepository,
                         signedIn = accountEmail.isNotEmpty(),
                         query = query,
                         onQueryChange = { value ->
@@ -1691,23 +1705,13 @@ internal fun AppScreen(
                         searchError = searchError,
                         onSearch = { term -> search(term) },
                         onClearSearch = { clearSearch() },
-                        onOpenAccount = { openSettings(2) },
-                        shelves = shelvesByPage[0],
-                        loading = pageLoading[0] == true,
-                        error = pageErrors[0],
-                        onRetry = {
-                            pageErrors.remove(0)
-                            loadRecommendations(0)
-                        },
-                        onRefresh = { loadRecommendations(0) },
                         results = results,
                         onAppClick = { openApp(it) },
-                        history = searchHistory.toList(),
-                        onClearHistory = { clearSearchHistory() },
+                        onOpenAccount = { openSettings(2) },
                         focusSearchTick = focusSearchTick,
                     )
 
-                    3 -> LibraryPage(
+                    2, 3 -> LibraryPage(
                         items = library,
                         latestVersions = latestVersions,
                         query = libraryQuery,
@@ -1744,22 +1748,27 @@ internal fun AppScreen(
                         onDownloaded = { app, file, tag -> saveOpenSource(app, file, tag) },
                     )
 
-                    else -> ChartsPage(
-                        title = if (currentPage == 1) "Apps" else "Games",
-                        subtitle = if (currentPage == 1) {
-                            "Top charts and categories for apps, mixed with picks for you."
-                        } else {
-                            "Top charts and categories for games, mixed with picks for you."
-                        },
-                        shelves = shelvesByPage[currentPage],
-                        loading = pageLoading[currentPage] == true,
-                        error = pageErrors[currentPage],
-                        onRetry = {
-                            pageErrors.remove(currentPage)
-                            loadRecommendations(currentPage)
-                        },
-                        onRefresh = { loadRecommendations(currentPage) },
+                    else -> CatalogScreen(
+                        title = "Apps",
+                        kind = "apps",
+                        genres = APP_GENRES,
+                        selectedGenre = appGenre,
+                        onGenreSelected = { appGenre = it },
+                        country = resolvedCountry(),
+                        repository = catalogRepository,
+                        signedIn = accountEmail.isNotEmpty(),
+                        query = query,
+                        onQueryChange = { query = it },
+                        searching = searching,
+                        searchActive = searchActive,
+                        searchMessage = searchMessage,
+                        searchError = searchError,
+                        onSearch = { term -> search(term) },
+                        onClearSearch = { clearSearch() },
+                        results = results,
                         onAppClick = { openApp(it) },
+                        onOpenAccount = { openSettings(2) },
+                        focusSearchTick = focusSearchTick,
                     )
                 }
                 }

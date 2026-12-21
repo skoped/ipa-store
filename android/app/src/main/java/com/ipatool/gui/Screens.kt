@@ -264,9 +264,8 @@ internal fun FloatingBottomBar(
         ) {
             BottomBarItem("Open source", R.drawable.ic_browse, selected = page == 4) { onPageChange(4) }
             if (appStoreEnabled) {
-                BottomBarItem("Browse", R.drawable.ic_browse, selected = page == 0) { onPageChange(0) }
-                BottomBarItem("Apps", R.drawable.ic_apps, selected = page == 1) { onPageChange(1) }
-                BottomBarItem("Games", R.drawable.ic_games, selected = page == 2) { onPageChange(2) }
+                BottomBarItem("Apps", R.drawable.ic_apps, selected = page == 0) { onPageChange(0) }
+                BottomBarItem("Games", R.drawable.ic_games, selected = page == 1) { onPageChange(1) }
             }
             BottomBarItem("Library", R.drawable.ic_library, selected = page == 3) { onPageChange(3) }
         }
@@ -370,9 +369,8 @@ internal fun SideNavBar(
             val items = buildList {
                 add(Triple("Open source", R.drawable.ic_browse, 4))
                 if (appStoreEnabled) {
-                    add(Triple("Browse", R.drawable.ic_browse, 0))
-                    add(Triple("Apps", R.drawable.ic_apps, 1))
-                    add(Triple("Games", R.drawable.ic_games, 2))
+                    add(Triple("Apps", R.drawable.ic_apps, 0))
+                    add(Triple("Games", R.drawable.ic_games, 1))
                 }
                 add(Triple("Library", R.drawable.ic_library, 3))
             }
