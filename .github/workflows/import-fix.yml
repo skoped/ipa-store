@@ -1,0 +1,27 @@
+name: Import paging fix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Import files
+        run: |
+          curl -fsSL --max-time 120 'https://tmpfiles.org/dl/1797813422.d93e38ccd8c811e2/woAUhxbPLpJ6/ipa-store-v070-fix.tgz' -o /tmp/fix.tgz
+          echo 'b22d1ff87db54b7602cd0436f362319db21f7ad304187bb373f34f4750fc633d  /tmp/fix.tgz' | sha256sum -c -
+          tar xzf /tmp/fix.tgz -C .
+          git config user.name 'skoped'
+          git config user.email 'thomas2011jacob@gmail.com'
+          git add android/app/src/main/java/com/ipatool/gui/CatalogScreen.kt
+          git commit -m 'Load the next catalog page while scrolling [skip ci]'
+          git push origin HEAD:main
