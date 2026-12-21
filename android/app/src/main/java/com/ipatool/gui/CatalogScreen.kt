@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -98,12 +99,16 @@ internal fun CatalogScreen(
         }
     }
 
-    LaunchedEffect(listState, state.apps.size, state.done, state.loading, state.error) {
-        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@LaunchedEffect
-        val total = listState.layoutInfo.totalItemsCount
-        if (!searchActive && !state.done && !state.loading && state.error.isBlank() && last >= total - 7) {
-            repository.load(key, kind, selectedGenre, country)
-        }
+    LaunchedEffect(listState, state, searchActive, key) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { last ->
+                val total = listState.layoutInfo.totalItemsCount
+                if (!searchActive && !state.done && !state.loading && state.error.isBlank() &&
+                    state.apps.isNotEmpty() && total > 0 && last >= total - 7
+                ) {
+                    repository.load(key, kind, selectedGenre, country)
+                }
+            }
     }
 
     PullToRefreshBox(
