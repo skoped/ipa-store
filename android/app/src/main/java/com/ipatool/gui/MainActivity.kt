@@ -451,7 +451,7 @@ internal fun AppScreen(
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.7.0"
+        }.getOrNull() ?: "0.8.0"
     }
 
     var page by rememberSaveable {
