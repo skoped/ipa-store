@@ -60,13 +60,13 @@ jobs:
           TAG="${{ github.ref_name }}"
           case "$TAG" in
             v*) ;;
-            *) TAG=v0.7.0 ;;
+            *) TAG=v0.8.0 ;;
           esac
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" "$APK" \
               --title "IPA Store $TAG" \
-              --notes "v0.7.0: separate Apps and Games catalog pages with genre filters, endless paging over Apple charts, cached pages and prefetch. Browse is gone. Open source, Time Machine, share links and iDroid sending stay in place."
+              --notes "v0.8.0: the Open source area now has Apps, Games and Browse menus with genre filters, release dates and popularity, more verified open source builds, and the App Store side stays the same."
           else
             gh release upload "$TAG" "$APK" --clobber
           fi
