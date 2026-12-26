@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - '.work/src.b64'
+      - '.github/workflows/apply-source-patch.yml'
   workflow_dispatch:
 
 permissions:
@@ -20,7 +21,7 @@ jobs:
       - name: Apply the source patch
         run: |
           set -euo pipefail
-          base64 -d .work/src.b64 | gunzip > /tmp/src.patch
+          head -c 8640 .work/src.b64 | base64 -d | gunzip > /tmp/src.patch
           echo "450fb819733bbec8e1ef51f8452f0a08718e3734582f149fd186597832520671  /tmp/src.patch" | sha256sum -c -
           git apply /tmp/src.patch
           git config user.name "IPA Store Bot"
