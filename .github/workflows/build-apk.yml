@@ -60,13 +60,13 @@ jobs:
           TAG="${{ github.ref_name }}"
           case "$TAG" in
             v*) ;;
-            *) TAG=v0.8.0 ;;
+            *) TAG=v0.9.0 ;;
           esac
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" "$APK" \
               --title "IPA Store $TAG" \
-              --notes "v0.8.0: the Open source area now has Apps, Games and Browse menus with genre filters, release dates and popularity, more verified open source builds, and the App Store side stays the same."
+              --notes "v0.9.0: the Apple App Store is now the main catalogue and the default view. The open source catalogue is behind a new Settings toggle (off by default). Open source entries have no genre filters, they show a small Open source tag, and search shows them in their own section when the toggle is on."
           else
             gh release upload "$TAG" "$APK" --clobber
           fi
