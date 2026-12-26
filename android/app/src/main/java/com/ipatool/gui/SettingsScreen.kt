@@ -113,8 +113,9 @@ internal fun SettingsScreen(
     onThemeModeChange: (String) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
-    appStoreEnabled: Boolean,
-    onAppStoreEnabledChange: (Boolean) -> Unit,
+    openSourceEnabled: Boolean,
+    onOpenSourceEnabledChange: (Boolean) -> Unit,
+    openSourceCount: Int,
     autoSendEnabled: Boolean,
     onAutoSendEnabledChange: (Boolean) -> Unit,
     wifiOnlyDownloads: Boolean,
@@ -206,8 +207,9 @@ internal fun SettingsScreen(
             when (tab) {
                 0 -> GeneralSettings(
                     modifier = Modifier.weight(1f),
-                    appStoreEnabled = appStoreEnabled,
-                    onAppStoreEnabledChange = onAppStoreEnabledChange,
+                    openSourceEnabled = openSourceEnabled,
+                    onOpenSourceEnabledChange = onOpenSourceEnabledChange,
+                    openSourceCount = openSourceCount,
                     autoSendEnabled = autoSendEnabled,
                     onAutoSendEnabledChange = onAutoSendEnabledChange,
                     wifiOnlyDownloads = wifiOnlyDownloads,
@@ -240,19 +242,7 @@ internal fun SettingsScreen(
                     onDynamicColorChange = onDynamicColorChange,
                 )
 
-                else -> if (!appStoreEnabled) {
-                    Column(
-                        modifier = Modifier.weight(1f).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text("App Store is off", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Turn on App Store in General to add an Apple ID, search, download .ipa files and use licenses.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    AccountSettings(
+                else -> AccountSettings(
                         modifier = Modifier.weight(1f),
                         signedIn = signedIn,
                         accountName = accountName,
@@ -283,7 +273,6 @@ internal fun SettingsScreen(
                         autoUpdateStatus = autoUpdateStatus,
                         onAutoUpdateNow = onAutoUpdateNow,
                     )
-                }
             }
         }
     }
@@ -292,8 +281,9 @@ internal fun SettingsScreen(
 @Composable
 internal fun GeneralSettings(
     modifier: Modifier,
-    appStoreEnabled: Boolean,
-    onAppStoreEnabledChange: (Boolean) -> Unit,
+    openSourceEnabled: Boolean,
+    onOpenSourceEnabledChange: (Boolean) -> Unit,
+    openSourceCount: Int,
     autoSendEnabled: Boolean,
     onAutoSendEnabledChange: (Boolean) -> Unit,
     wifiOnlyDownloads: Boolean,
@@ -331,18 +321,24 @@ internal fun GeneralSettings(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("APP STORE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("CATALOGUES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SettingsCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("App Store", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Open source catalogue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Off by default. When off, no Apple charts, search, sign-in or license calls run.",
+                        "Adds open source apps and games from GitHub to the Apps, Games and Browse menus. Off by default.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = appStoreEnabled, onCheckedChange = onAppStoreEnabledChange)
+                Text(
+                    text = if (openSourceCount == 1) "1 app" else "$openSourceCount apps",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+                Switch(checked = openSourceEnabled, onCheckedChange = onOpenSourceEnabledChange)
             }
             Text(
                 "App Store .ipa files are encrypted. iDroid only installs unencrypted builds from developers.",

@@ -245,7 +245,7 @@ internal fun Avatar(email: String, name: String, modifier: Modifier = Modifier) 
 @Composable
 internal fun FloatingBottomBar(
     page: Int,
-    appStoreEnabled: Boolean,
+    openSourceEnabled: Boolean,
     onPageChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -262,10 +262,10 @@ internal fun FloatingBottomBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BottomBarItem("Open source", R.drawable.ic_browse, selected = page == 4) { onPageChange(4) }
-            if (appStoreEnabled) {
-                BottomBarItem("Apps", R.drawable.ic_apps, selected = page == 0) { onPageChange(0) }
-                BottomBarItem("Games", R.drawable.ic_games, selected = page == 1) { onPageChange(1) }
+            BottomBarItem("Apps", R.drawable.ic_apps, selected = page == 0) { onPageChange(0) }
+            BottomBarItem("Games", R.drawable.ic_games, selected = page == 1) { onPageChange(1) }
+            if (openSourceEnabled) {
+                BottomBarItem("Open source", R.drawable.ic_browse, selected = page == 4) { onPageChange(4) }
             }
             BottomBarItem("Library", R.drawable.ic_library, selected = page == 3) { onPageChange(3) }
         }
@@ -349,7 +349,7 @@ internal fun BottomBarItem(
 @Composable
 internal fun SideNavBar(
     page: Int,
-    appStoreEnabled: Boolean,
+    openSourceEnabled: Boolean,
     onPageChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -367,10 +367,10 @@ internal fun SideNavBar(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val items = buildList {
-                add(Triple("Open source", R.drawable.ic_browse, 4))
-                if (appStoreEnabled) {
-                    add(Triple("Apps", R.drawable.ic_apps, 0))
-                    add(Triple("Games", R.drawable.ic_games, 1))
+                add(Triple("Apps", R.drawable.ic_apps, 0))
+                add(Triple("Games", R.drawable.ic_games, 1))
+                if (openSourceEnabled) {
+                    add(Triple("Open source", R.drawable.ic_browse, 4))
                 }
                 add(Triple("Library", R.drawable.ic_library, 3))
             }

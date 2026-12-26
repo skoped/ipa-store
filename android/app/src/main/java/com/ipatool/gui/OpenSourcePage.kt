@@ -304,8 +304,6 @@ internal fun OpenSourcePage(
     val listState = rememberLazyListState()
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
-    var appGenre by rememberSaveable { mutableStateOf(OS_ALL) }
-    var gameGenre by rememberSaveable { mutableStateOf(OS_ALL) }
     var downloadingRepo by remember { mutableStateOf("") }
     var cancelFlag by remember { mutableStateOf(false) }
     var progressDone by remember { mutableStateOf(0L) }
@@ -343,21 +341,14 @@ internal fun OpenSourcePage(
     val appsTab = apps.filter { it.type == OS_TYPE_APP }
     val gamesTab = apps.filter { it.type == OS_TYPE_GAME }
 
-    fun matchesFilters(app: OpenSourceApp, genre: String): Boolean {
-        val genreOk = genre == OS_ALL || app.genre.equals(genre, ignoreCase = true)
-        val queryOk = query.isBlank() ||
+    fun matchesQuery(app: OpenSourceApp): Boolean =
+        query.isBlank() ||
             app.name.contains(query, ignoreCase = true) ||
             app.developer.contains(query, ignoreCase = true) ||
             app.description.contains(query, ignoreCase = true)
-        return genreOk && queryOk
-    }
 
-    fun genresOf(list: List<OpenSourceApp>): List<String> =
-        listOf(OS_ALL) + list.map { it.genre }.distinct().sorted()
-
-    val selectedGenre = if (tab == OpenSourceTab.Games) gameGenre else appGenre
     val tabList = if (tab == OpenSourceTab.Games) gamesTab else appsTab
-    val visible = tabList.filter { matchesFilters(it, selectedGenre) }
+    val visible = tabList.filter { matchesQuery(it) }
     val updates = apps.mapNotNull { app ->
         val release = releases[app.repo] ?: return@mapNotNull null
         val installed = installedTags[app.repo] ?: return@mapNotNull null
@@ -368,9 +359,8 @@ internal fun OpenSourcePage(
     val popular = apps.filter { (releases[it.repo]?.stars ?: 0) > 0 }
         .sortedByDescending { releases[it.repo]?.stars ?: 0 }
 
-    fun openCategory(type: String, genre: String) {
+    fun openTab(type: String) {
         tabIndex = if (type == OS_TYPE_GAME) OpenSourceTab.Games.ordinal else OpenSourceTab.Apps.ordinal
-        if (type == OS_TYPE_GAME) gameGenre = genre else appGenre = genre
         query = ""
         scope.launch { listState.animateScrollToItem(0) }
     }
@@ -457,7 +447,7 @@ internal fun OpenSourcePage(
                         text = when (tab) {
                             OpenSourceTab.Apps -> "Developer-published open source apps. IPA Store downloads the latest file from each project's GitHub release."
                             OpenSourceTab.Games -> "Open source games and game emulators, published by their own developers on GitHub releases."
-                            OpenSourceTab.Browse -> "Find open source builds by category, release date and popularity."
+                            OpenSourceTab.Browse -> "Find open source builds by release date and popularity."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -490,25 +480,6 @@ internal fun OpenSourcePage(
                 }
             }
 
-            if (tab != OpenSourceTab.Browse) {
-                item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = horizontal),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(genresOf(tabList), key = { "os-genre-$tab-$it" }) { genre ->
-                            FilterChip(
-                                selected = selectedGenre == genre,
-                                onClick = {
-                                    if (tab == OpenSourceTab.Games) gameGenre = genre else appGenre = genre
-                                },
-                                label = { Text(genre, maxLines = 1) },
-                            )
-                        }
-                    }
-                }
-            }
-
             if (message.isNotBlank()) {
                 item {
                     if (error) {
@@ -535,10 +506,8 @@ internal fun OpenSourcePage(
                             Text(
                                 text = if (tabList.isEmpty()) {
                                     "No open source entries here yet."
-                                } else if (query.isNotBlank()) {
-                                    "No open source entries match \"$query\"."
                                 } else {
-                                    "No open source entries in $selectedGenre yet."
+                                    "No open source entries match \"$query\"."
                                 },
                                 modifier = Modifier.padding(horizontal = horizontal, vertical = 24.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -561,7 +530,7 @@ internal fun OpenSourcePage(
                                             name = app.name,
                                             subtitle = "v${installedTags[app.repo]} to v${release.tag.trimStart('v', 'V')}",
                                             artworkUrl = githubIcon(app.repo),
-                                            onClick = { openCategory(app.type, app.genre) },
+                                            onClick = { openTab(app.type) },
                                         )
                                     }
                                 }
@@ -580,12 +549,10 @@ internal fun OpenSourcePage(
                                         val release = releases[app.repo]
                                         FeedItemCard(
                                             name = app.name,
-                                            subtitle = listOfNotNull(
-                                                release?.tag?.takeIf { it.isNotBlank() }?.let { "v${it.trimStart('v', 'V')}" },
-                                                app.genre,
-                                            ).joinToString(" · "),
+                                            subtitle = release?.tag?.takeIf { it.isNotBlank() }
+                                                ?.let { "v${it.trimStart('v', 'V')}" }.orEmpty(),
                                             artworkUrl = githubIcon(app.repo),
-                                            onClick = { openCategory(app.type, app.genre) },
+                                            onClick = { openTab(app.type) },
                                         )
                                     }
                                 }
@@ -603,12 +570,9 @@ internal fun OpenSourcePage(
                                     items(popular, key = { "os-popular-${it.repo}" }) { app ->
                                         FeedItemCard(
                                             name = app.name,
-                                            subtitle = listOfNotNull(
-                                                starLabel(releases[app.repo]?.stars ?: 0).takeIf { it.isNotBlank() },
-                                                app.genre,
-                                            ).joinToString(" · "),
+                                            subtitle = starLabel(releases[app.repo]?.stars ?: 0),
                                             artworkUrl = githubIcon(app.repo),
-                                            onClick = { openCategory(app.type, app.genre) },
+                                            onClick = { openTab(app.type) },
                                         )
                                     }
                                 }
@@ -647,45 +611,6 @@ internal fun OpenSourcePage(
                                         )
                                     }
                                 }
-                            }
-                        }
-                    }
-
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = horizontal),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = "Browse by category",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = "Tap a category to see its entries with filters.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    item {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = horizontal),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val categories = buildList {
-                                genresOf(appsTab).filter { it != OS_ALL }.forEach { add(OS_TYPE_APP to it) }
-                                genresOf(gamesTab).filter { it != OS_ALL }.forEach { add(OS_TYPE_GAME to it) }
-                            }
-                            items(categories, key = { "os-cat-${it.first}-${it.second}" }) { (type, genre) ->
-                                val count = apps.count { it.type == type && it.genre == genre }
-                                val label = if (type == OS_TYPE_GAME) "$genre · $count games" else "$genre · $count apps"
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { openCategory(type, genre) },
-                                    label = { Text(label, maxLines = 1) },
-                                )
                             }
                         }
                     }
@@ -763,6 +688,16 @@ private fun OpenSourceCard(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
+                        text = "Open source",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                    Text(
                         app.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
@@ -783,12 +718,6 @@ private fun OpenSourceCard(
                     )
                 }
             }
-
-            Text(
-                text = "Genre: ${app.genre}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             val details = buildString {
                 if (release != null) {

@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
             val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
             var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "system") ?: "system") }
             var dynamicColor by remember { mutableStateOf(prefs.getBoolean("dynamic_color", true)) }
-            var appStoreEnabled by remember { mutableStateOf(prefs.getBoolean("app_store_enabled", false)) }
+            var openSourceEnabled by remember { mutableStateOf(prefs.getBoolean("open_source_enabled", false)) }
             var autoSendEnabled by remember { mutableStateOf(prefs.getBoolean("auto_send_idroid", false)) }
             var wifiOnlyDownloads by remember { mutableStateOf(prefs.getBoolean("wifi_only_downloads", false)) }
 
@@ -173,10 +173,10 @@ class MainActivity : ComponentActivity() {
                         dynamicColor = enabled
                         prefs.edit().putBoolean("dynamic_color", enabled).apply()
                     },
-                    appStoreEnabled = appStoreEnabled,
-                    onAppStoreEnabledChange = { enabled ->
-                        appStoreEnabled = enabled
-                        prefs.edit().putBoolean("app_store_enabled", enabled).apply()
+                    openSourceEnabled = openSourceEnabled,
+                    onOpenSourceEnabledChange = { enabled ->
+                        openSourceEnabled = enabled
+                        prefs.edit().putBoolean("open_source_enabled", enabled).apply()
                     },
                     autoSendEnabled = autoSendEnabled,
                     onAutoSendEnabledChange = { enabled ->
@@ -430,8 +430,8 @@ internal fun AppScreen(
     onThemeModeChange: (String) -> Unit,
     dynamicColor: Boolean,
     onDynamicColorChange: (Boolean) -> Unit,
-    appStoreEnabled: Boolean,
-    onAppStoreEnabledChange: (Boolean) -> Unit,
+    openSourceEnabled: Boolean,
+    onOpenSourceEnabledChange: (Boolean) -> Unit,
     autoSendEnabled: Boolean,
     onAutoSendEnabledChange: (Boolean) -> Unit,
     wifiOnlyDownloads: Boolean,
@@ -446,18 +446,19 @@ internal fun AppScreen(
     val scope = rememberCoroutineScope()
     val pageStateHolder = rememberSaveableStateHolder()
     val catalogRepository = remember { CatalogRepository() }
+    val openSourceCatalogue = remember { loadOpenSourceApps(context) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val wideScreen = LocalConfiguration.current.screenWidthDp >= 700
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "0.8.0"
+        }.getOrNull() ?: "0.9.0"
     }
 
     var page by rememberSaveable {
         val stored = prefs.getInt("last_tab", 0)
         val safe = if (stored == 2) 3 else stored.coerceIn(0, 4)
-        mutableStateOf(if (appStoreEnabled) safe else 4)
+        mutableStateOf(if (safe == 4 && !openSourceEnabled) 0 else safe)
     }
     var appGenre by rememberSaveable { mutableStateOf(APP_GENRES.first().id) }
     var gameGenre by rememberSaveable { mutableStateOf(GAME_GENRES.first().id) }
@@ -696,7 +697,7 @@ internal fun AppScreen(
     }
 
     fun loadRecommendations(target: Int) {
-        if (!appStoreEnabled || target !in 0..2) return
+        if (target !in 0..2) return
         if (pageLoading[target] == true) return
         pageLoading[target] = true
         val key = when (target) {
@@ -883,10 +884,6 @@ internal fun AppScreen(
     }
 
     fun enqueueDownload(app: AppItem) {
-        if (!appStoreEnabled) {
-            Toast.makeText(context, "Turn on App Store in Settings first.", Toast.LENGTH_SHORT).show()
-            return
-        }
         if (accountEmail.isEmpty()) {
             Toast.makeText(context, "Sign in first.", Toast.LENGTH_SHORT).show()
             return
@@ -982,10 +979,6 @@ internal fun AppScreen(
     }
 
     fun openStoreAppById(appId: Long, sourceText: String) {
-        if (!appStoreEnabled) {
-            Toast.makeText(context, "Turn on App Store in Settings to open App Store links.", Toast.LENGTH_SHORT).show()
-            return
-        }
         searching = true
         searchError = false
         searchMessage = "Opening the App Store page…"
@@ -1014,10 +1007,6 @@ internal fun AppScreen(
 
     fun search(termOverride: String? = null) {
         val term = (termOverride ?: query).trim()
-        if (!appStoreEnabled) {
-            Toast.makeText(context, "Turn on App Store in Settings to search.", Toast.LENGTH_SHORT).show()
-            return
-        }
         val linkedId = extractAppStoreId(term)
         if (linkedId != null) {
             openStoreAppById(linkedId, term)
@@ -1403,8 +1392,8 @@ internal fun AppScreen(
     }
 
     // Load the saved library and scan the default download folder once.
-    LaunchedEffect(appStoreEnabled) {
-        if (!appStoreEnabled && page in 0..2) page = 4
+    LaunchedEffect(openSourceEnabled) {
+        if (!openSourceEnabled && page == 4) page = 0
     }
 
     LaunchedEffect(Unit) {
@@ -1414,17 +1403,15 @@ internal fun AppScreen(
                 library = library + scanned
                 saveLibrary(prefs, library)
             }
-            if (appStoreEnabled) {
-                refreshAccount()
-                refreshLatestVersions()
-            }
+            refreshAccount()
+            refreshLatestVersions()
             checkForUpdates(silent = true)
-            if (appStoreEnabled && autoUpdateEnabled) runAutoUpdate(manual = false)
+            if (autoUpdateEnabled) runAutoUpdate(manual = false)
         }
     }
 
-    LaunchedEffect(chartCountry, appCountry, appStoreEnabled) {
-        if (initError == null && appStoreEnabled) {
+    LaunchedEffect(chartCountry, appCountry) {
+        if (initError == null) {
             for (target in 0..2) {
                 val raw = prefs.getString(cacheKey(target), null)
                 if (!raw.isNullOrBlank()) {
@@ -1452,7 +1439,7 @@ internal fun AppScreen(
     LaunchedEffect(pendingShortcut) {
         when (pendingShortcut) {
             "search" -> {
-                page = if (appStoreEnabled) 0 else 4
+                page = 0
                 showSettings = false
                 selectedApp = null
                 focusSearchTick++
@@ -1468,8 +1455,8 @@ internal fun AppScreen(
         }
     }
 
-    LaunchedEffect(page, showSettings, selectedApp, appStoreEnabled) {
-        if (initError == null && appStoreEnabled && selectedApp == null && !showSettings &&
+    LaunchedEffect(page, showSettings, selectedApp) {
+        if (initError == null && selectedApp == null && !showSettings &&
             page in 0..2 && shelvesByPage[page] == null && pageErrors[page] == null && pageLoading[page] != true
         ) {
             loadRecommendations(page)
@@ -1593,8 +1580,9 @@ internal fun AppScreen(
             onThemeModeChange = onThemeModeChange,
             dynamicColor = dynamicColor,
             onDynamicColorChange = onDynamicColorChange,
-            appStoreEnabled = appStoreEnabled,
-            onAppStoreEnabledChange = onAppStoreEnabledChange,
+            openSourceEnabled = openSourceEnabled,
+            onOpenSourceEnabledChange = onOpenSourceEnabledChange,
+            openSourceCount = openSourceCatalogue.size,
             autoSendEnabled = autoSendEnabled,
             onAutoSendEnabledChange = onAutoSendEnabledChange,
             wifiOnlyDownloads = wifiOnlyDownloads,
@@ -1709,6 +1697,8 @@ internal fun AppScreen(
                         onAppClick = { openApp(it) },
                         onOpenAccount = { openSettings(2) },
                         focusSearchTick = focusSearchTick,
+                        openSourceApps = if (openSourceEnabled) openSourceCatalogue else emptyList(),
+                        onOpenSourceClick = { page = 4 },
                     )
 
                     2, 3 -> LibraryPage(
@@ -1736,7 +1726,7 @@ internal fun AppScreen(
 
                     4 -> OpenSourcePage(
                         wideScreen = wideScreen,
-                        recentApps = if (appStoreEnabled) recentApps.toList() else emptyList(),
+                        recentApps = recentApps.toList(),
                         idroidItems = library.filter { item ->
                             sentNames.any { it.equals(item.name, ignoreCase = true) }
                         },
@@ -1769,6 +1759,8 @@ internal fun AppScreen(
                         onAppClick = { openApp(it) },
                         onOpenAccount = { openSettings(2) },
                         focusSearchTick = focusSearchTick,
+                        openSourceApps = if (openSourceEnabled) openSourceCatalogue else emptyList(),
+                        onOpenSourceClick = { page = 4 },
                     )
                 }
                 }
@@ -1777,7 +1769,7 @@ internal fun AppScreen(
             if (wideScreen) {
                 SideNavBar(
                     page = page,
-                    appStoreEnabled = appStoreEnabled,
+                    openSourceEnabled = openSourceEnabled,
                     onPageChange = { changePage(it) },
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -1832,7 +1824,7 @@ internal fun AppScreen(
                 if (!wideScreen) {
                     FloatingBottomBar(
                         page = page,
-                        appStoreEnabled = appStoreEnabled,
+                        openSourceEnabled = openSourceEnabled,
                         onPageChange = { changePage(it) },
                     )
                 }

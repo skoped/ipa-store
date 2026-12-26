@@ -18,8 +18,8 @@
 ---
 
 A native Android front end for [ipatool](https://github.com/majd/ipatool).
-It opens on a shelf of open source apps whose developers publish `.ipa` files.
-Turn on App Store to sign in with your Apple ID, see charts, search and download `.ipa` files.
+It opens on the Apple App Store: sign in with your Apple ID, see charts, search and download `.ipa` files.
+A Settings toggle adds a second catalogue of open source apps whose developers publish `.ipa` files.
 When [iDroid](https://github.com/tiann/iDroid) is installed, the app can hand a finished download to iDroid in one tap.
 
 The app is Kotlin and Jetpack Compose, with a Material 3 Expressive UI and Material You (monet) colors on Android 12 and newer.
@@ -43,8 +43,9 @@ Every release from 0.3.0 onward uses the same key, so new versions install over 
 
 ## Features
 
-- **Open source shelf** with verified developer-published builds, a cache, release version and date, size, progress and cancel. App Store is off by default.
-- **Five pages** in the floating bottom bar: Open source, Browse, Apps, Games and Library. Browse, Apps and Games appear when App Store is on.
+- **Apple App Store as the main catalogue**, with charts, search, licenses, downloads and the library.
+- **Optional open source catalogue** with verified developer-published builds, a cache, release version and date, size, progress and cancel. It is behind a Settings toggle that is off by default, and it has no genre filters.
+- **Four pages** in the floating bottom bar: Apps, Games, Library and, when the toggle is on, Open source.
 - **App Store charts** (Top Free, Top Paid, Top Grossing) for the country of your Apple ID or a country you pick, mixed with picks for you, plus pull to refresh and search.
 - **Full app page** with the icon, developer, price, rating, size, description, App Store screenshots, "What's New" and a copyable App Store link.
 - **Fast downloads** with raced DNS, 8-second connects, four parallel range connections for large files, a license retry and one-step license plus download.
@@ -83,12 +84,13 @@ Downloads queue up, so you can start several apps in a row and let them run.
 
 Settings has three tabs at the top.
 
-- **General**: **App Store** on or off (off by default), save folder, Wi-Fi only downloads, auto-send to iDroid, chart country, a connection check for three Apple hosts, and app updates.
+- **General**: **Open source catalogue** on or off (off by default, with the number of apps it adds), save folder, Wi-Fi only downloads, auto-send to iDroid, chart country, a connection check for three Apple hosts, and app updates.
 - **Appearance**: theme (System, Light or Dark) and **Wallpaper colors**.
 - **Account**: your saved Apple IDs with a quick switch, sign in and sign out, and **Auto-update library apps**.
 
-When App Store is off, the app makes no Apple sign-in, chart, search or license call at start.
-The open source shelf is the main content. It lists only apps whose own developers publish an `.ipa` file.
+When the open source catalogue is off, only App Store apps show in Apps, Games, Browse and search.
+When it is on, open source entries show in their own section of the search results, with an "Open source" tag.
+The open source catalogue lists only apps whose own developers publish an `.ipa` file.
 No decrypted App Store copies are used.
 
 The charts come from Apple's App Store RSS feeds. They work without sign in.
