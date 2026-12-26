@@ -1,0 +1,30 @@
+name: Apply source patch
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.work/src.b64'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply the source patch
+        run: |
+          set -euo pipefail
+          base64 -d .work/src.b64 | gunzip > /tmp/src.patch
+          echo "450fb819733bbec8e1ef51f8452f0a08718e3734582f149fd186597832520671  /tmp/src.patch" | sha256sum -c -
+          git apply /tmp/src.patch
+          git config user.name "IPA Store Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Make the App Store the main catalogue and add the open source catalogue toggle"
+          git push
