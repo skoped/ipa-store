@@ -50,20 +50,16 @@ internal val APP_GENRES = listOf(
     CatalogGenre("Utilities", 6002),
     CatalogGenre("Weather", 6001),
     CatalogGenre("Books", 6018),
-    CatalogGenre("Kids", 6061),
 )
 
 internal val GAME_GENRES = listOf(
     CatalogGenre("All", 6014),
     CatalogGenre("Action", 7001),
     CatalogGenre("Adventure", 7002),
-    CatalogGenre("Arcade", 7003),
     CatalogGenre("Board", 7004),
     CatalogGenre("Card", 7005),
     CatalogGenre("Casino", 7006),
     CatalogGenre("Casual", 7003),
-    CatalogGenre("Dice", 7007),
-    CatalogGenre("Educational", 7008),
     CatalogGenre("Family", 7009),
     CatalogGenre("Music", 7011),
     CatalogGenre("Puzzle", 7012),
@@ -148,22 +144,41 @@ class CatalogRepository {
         )
     }
 
+    /* Apple moved the chart pages to /<cc>/iphone/charts/<genreId>. Genre 36 is
+       All Apps and genre 6014 is All Games, so the app no longer needs a
+       separate URL per section. The older addresses stay as a fallback in
+       case Apple redirects or moves the page again. */
+    private fun chartUrls(kind: String, genreId: Int, cc: String): List<String> {
+        val section = if (kind == "games") "games" else "apps"
+        return listOf(
+            "https://apps.apple.com/$cc/iphone/charts/$genreId",
+            "https://apps.apple.com/$cc/charts/iphone/$section/$genreId",
+            "https://apps.apple.com/$cc/charts/iphone/$section",
+        )
+    }
+
     private fun fetchCatalogIds(kind: String, genreId: Int, country: String): List<Long> {
         val cc = country.lowercase(Locale.US).takeIf { it.length == 2 } ?: "us"
-        val section = if (kind == "games") "games" else "apps"
-        val url = if (genreId <= 0 || genreId == 36 && section == "apps") {
-            "https://apps.apple.com/$cc/charts/iphone/$section"
-        } else {
-            "https://apps.apple.com/$cc/charts/iphone/$section/$genreId"
+        var html = ""
+        var lastError: Exception? = null
+        for (url in chartUrls(kind, genreId, cc)) {
+            try {
+                html = getText(url)
+                break
+            } catch (e: Exception) {
+                lastError = e
+            }
         }
-        val html = getText(url)
+        if (html.isBlank()) {
+            throw lastError ?: IllegalStateException("The App Store returned an empty chart.")
+        }
         val start = html.indexOf("id=\"serialized-server-data\"")
-        if (start < 0) throw IllegalStateException("The App Store returned an empty chart.")
+        if (start < 0) throw IllegalStateException("The App Store chart page could not be read. Apple may have changed it.")
         val open = html.indexOf('>', start)
         val close = html.indexOf("</script>", open)
-        if (open < 0 || close < 0) throw IllegalStateException("The App Store chart could not be read.")
+        if (open < 0 || close < 0) throw IllegalStateException("The App Store chart page could not be read. Apple may have changed it.")
         val root = JSONObject(html.substring(open + 1, close))
-        val data = root.optJSONArray("data") ?: throw IllegalStateException("The App Store chart is empty.")
+        val data = root.optJSONArray("data") ?: throw IllegalStateException("The App Store chart page has no chart data. Apple may have changed it.")
         val result = LinkedHashSet<Long>()
         for (i in 0 until data.length()) {
             val segments = data.getJSONObject(i).optJSONObject("data")?.optJSONArray("segments") ?: continue
@@ -234,6 +249,9 @@ class CatalogRepository {
         }
         try {
             val code = connection.responseCode
+            if (code == 404) {
+                throw IllegalStateException("The App Store has no chart at this link (HTTP 404). Pick another genre, or try again later.")
+            }
             if (code != 200) throw IllegalStateException("App Store returned HTTP $code.")
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
